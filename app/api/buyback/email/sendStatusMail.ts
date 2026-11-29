@@ -1,7 +1,7 @@
 // app/api/buyback/email/sendStatusMail.ts
 import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { renderEmailTemplate } from "./templateHelpers";
+import { renderStatusEmail } from "@/lib/email/templates";
 
 /** Inkomende payload vanuit routes */
 export type Input = {
@@ -629,8 +629,37 @@ export async function sendStatusMail(input: Input) {
     questions_answers: qaBlock,
   };
 
-  // 🔹 Probeer DB-template 'new'
-  const rendered = await renderEmailTemplate("new", language, templateVars);
+  // 🔹 DB-template 'new' (new_dropoff / new_ship in de huisstijl, terugval op 'new'), zelfde weg als de statusmails.
+  void templateVars;
+  let rendered: { subject: string; html: string } | null = null;
+  try {
+    rendered = await renderStatusEmail({
+      status: "new",
+      language,
+      context: {
+        first_name: input.first_name,
+        last_name: input.last_name,
+        order_code: input.order_code,
+        email: input.to,
+        model: input.model,
+        variant: input.variant,
+        capacity_gb: input.capacity_gb,
+        final_price_cents: input.final_price_cents,
+        wants_voucher: input.wants_voucher,
+        iban: input.iban,
+        delivery_method: input.delivery_method,
+        shop_location: input.shop_location,
+        shop_address1: input.shop_address1,
+        shop_zip: input.shop_zip,
+        shop_city: input.shop_city,
+        opening_hours: input.opening_hours,
+        questions_answers_html: input.questions_answers_html,
+        created_at: new Date().toISOString(),
+      },
+    });
+  } catch (e: any) {
+    console.warn("[MAIL][sendStatusMail] template render failed, fallback HTML");
+  }
 
   const finalSubject = rendered?.subject || baseSubject;
   const finalHtml = rendered?.html || baseHtml;

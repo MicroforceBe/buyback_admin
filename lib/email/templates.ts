@@ -2,6 +2,21 @@
 "use server";
 
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import {
+  normLang,
+  formatPrice,
+  formatDate,
+  deadlineDate,
+  prepUrl,
+  sellUrl,
+  shopCard,
+  trackingBlock,
+  payoutTexts,
+  step2Label,
+  cancelReasonLine,
+  deviceLabel,
+  templateKeys,
+} from "./mailVars";
 
 export type BuybackStatus =
   | "new"
@@ -55,6 +70,9 @@ export type TemplateContext = {
 
   // HTML met vragen/antwoorden uit lead
   questions_answers_html?: string | null;
+
+  // aanmaakdatum aanvraag (voor de prijsgarantie van 10 dagen)
+  created_at?: string | null;
 };
 
 type BrandSettings = {
@@ -101,6 +119,19 @@ async function getBrandSettings(): Promise<BrandSettings> {
 
 async function getStatusTemplate(
   status: BuybackStatus,
+  language: string,
+  deliveryMethod?: string | null
+): Promise<EmailTemplateRow | null> {
+  // Eerst de taal van de klant, dan NL. "new" probeert new_dropoff / new_ship en dan new.
+  for (const key of templateKeys(status, deliveryMethod)) {
+    const row = await getTemplateRow(key, language);
+    if (row) return row;
+  }
+  return null;
+}
+
+async function getTemplateRow(
+  status: string,
   language: string
 ): Promise<EmailTemplateRow | null> {
   const { data, error } = await supabaseAdmin
@@ -462,6 +493,55 @@ function renderWithPlaceholders(
   });
 }
 
+/**
+ * Variabelen voor de mails in de huisstijl (29/11/2026): toestelfoto, prijs zonder ",00",
+ * uiterste datum, winkelkaart, uitbetaling, stappenplan. Oude templates gebruiken ze niet.
+ */
+async function buildStyleVars(
+  status: BuybackStatus,
+  ctx: TemplateContext,
+  language: string
+): Promise<Record<string, string>> {
+  const lang = normLang(language);
+  let image = "";
+  let category = "";
+  if (ctx.model) {
+    const { data } = await supabaseAdmin
+      .from("buyback_catalog")
+      .select("category, image_url")
+      .eq("model", ctx.model)
+      .limit(20);
+    const rows = Array.isArray(data) ? data : [];
+    category = String(rows[0]?.category ?? "");
+    image = String(rows.find((r: any) => typeof r?.image_url === "string" && r.image_url.startsWith("https://"))?.image_url ?? "");
+  }
+  const price = formatPrice(ctx.final_price_cents ?? null, lang);
+  const payout = payoutTexts({ wants_voucher: ctx.wants_voucher, iban: ctx.iban, price }, lang);
+  return {
+    device_label: deviceLabel(ctx.model, ctx.variant, ctx.capacity_gb ?? null, lang),
+    device_image_url: image,
+    final_price: price,
+    deadline: formatDate(deadlineDate(ctx.created_at), lang),
+    prep_url: prepUrl(category, lang),
+    sell_url: sellUrl(lang),
+    shop_name: ctx.shop_location || "",
+    shop_card: shopCard(
+      {
+        name: ctx.shop_location,
+        address1: ctx.shop_address1,
+        zip: ctx.shop_zip,
+        city: ctx.shop_city,
+        opening_hours: ctx.opening_hours,
+      },
+      lang
+    ),
+    tracking_block: trackingBlock(ctx.tracking_url, lang),
+    cancel_reason_line: cancelReasonLine(ctx.cancel_reason, lang),
+    step2: step2Label(ctx.delivery_method, lang),
+    ...payout,
+  };
+}
+
 /* ========== Publieke functie ========== */
 
 export async function renderStatusEmail(
@@ -473,7 +553,7 @@ export async function renderStatusEmail(
 
   const [brand, template] = await Promise.all([
     getBrandSettings(),
-    getStatusTemplate(status, language),
+    getStatusTemplate(status, language, ctx.delivery_method),
   ]);
 
   if (!template) {
@@ -539,6 +619,8 @@ export async function renderStatusEmail(
     questions_answers: blocks.questions_answers || "",
     questions_answers_html: blocks.questions_answers || "",
   };
+
+  Object.assign(replacements, await buildStyleVars(status, ctx, language));
 
   const subject = renderWithPlaceholders(subjectTemplate, replacements);
   const html = renderWithPlaceholders(bodyTemplate, replacements);
