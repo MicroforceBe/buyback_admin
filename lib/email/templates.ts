@@ -16,6 +16,7 @@ import {
   cancelReasonLine,
   deviceLabel,
   templateKeys,
+  lockTexts,
 } from "./mailVars";
 
 export type BuybackStatus =
@@ -523,6 +524,7 @@ async function buildStyleVars(
     final_price: price,
     deadline: formatDate(deadlineDate(ctx.created_at), lang),
     prep_url: prepUrl(category, lang),
+    ...lockTexts(category, lang),
     sell_url: sellUrl(lang),
     shop_name: ctx.shop_location || "",
     shop_card: shopCard(

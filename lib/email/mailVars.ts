@@ -221,3 +221,28 @@ export function templateKeys(status: string, deliveryMethod?: string | null): st
   }
   return [status];
 }
+
+// Welke vergrendeling de klant moet uitzetten, volgens het soort toestel (29/11/2026, Olivier).
+export function lockTexts(category: string | null | undefined, lang: MailLang) {
+  const c = String(category || "").toLowerCase();
+  const kind = c.includes("samsung") ? "android" : c ? "apple" : "any";
+  const T = {
+    nl: {
+      apple: ["Zet Zoek mijn uit, meld je af van je Apple Account en wis het toestel.", "Zoek mijn of een beheerprofiel"],
+      android: ["Verwijder je Google- en Samsung-account en zet het toestel terug naar de fabrieksinstellingen.", "je Google-account, je Samsung-account of een beheerprofiel"],
+      any: ["Zet Zoek mijn of je Google-account uit, meld je af en wis het toestel.", "Zoek mijn, je Google-account of een beheerprofiel"],
+    },
+    fr: {
+      apple: ["Désactivez Localiser, déconnectez-vous de votre compte Apple et effacez l’appareil.", "Localiser ou un profil de gestion"],
+      android: ["Supprimez vos comptes Google et Samsung et réinitialisez l’appareil.", "votre compte Google, votre compte Samsung ou un profil de gestion"],
+      any: ["Désactivez Localiser ou votre compte Google, déconnectez-vous et effacez l’appareil.", "Localiser, votre compte Google ou un profil de gestion"],
+    },
+    en: {
+      apple: ["Turn off Find My, sign out of your Apple Account and erase the device.", "Find My or a management profile"],
+      android: ["Remove your Google and Samsung accounts and reset the device to factory settings.", "your Google account, Samsung account or a management profile"],
+      any: ["Turn off Find My or your Google account, sign out and erase the device.", "Find My, your Google account or a management profile"],
+    },
+  } as const;
+  const [lock_step, lock_check] = T[lang][kind];
+  return { lock_step, lock_check };
+}

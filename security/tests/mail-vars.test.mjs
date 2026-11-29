@@ -42,3 +42,8 @@ test('prep links point to the sell page in the right language',()=>{
  assert.match(v.prepUrl('iPhone','fr'),/\/fr\//);
  assert.match(v.prepUrl('iPhone','en'),/\/en\//);
 });
+test('lock texts follow the device type',()=>{
+ assert.match(v.lockTexts('iPhone','nl').lock_check,/Zoek mijn/);assert.doesNotMatch(v.lockTexts('iPhone','nl').lock_check,/Google/);
+ assert.match(v.lockTexts('Samsung','nl').lock_check,/Google/);assert.doesNotMatch(v.lockTexts('Samsung','fr').lock_step,/Localiser/);
+ assert.match(v.lockTexts(null,'en').lock_check,/Find My, your Google/);
+});
