@@ -42,6 +42,9 @@ on:
       - app/api/buyback/lead/route.ts
       - security/tests/lead-price.test.mjs
       - security/tests/mail-vars.test.mjs
+      - security/tests/sell-pages.test.mjs
+      - lib/shopify/sellPages*.ts
+      - app/api/sell-pages/**
       - lib/email/**
       - app/api/buyback/email/**
       - .github/workflows/release-verification.yml
@@ -168,7 +171,7 @@ jobs:
       - name: Verify Supabase SDK and cookie contracts with mocked transport only
         run: node --test security/tests/supabase-compat.test.mjs
       - name: Recheck access, sessions, reception and lead security
-        run: node --experimental-vm-modules --test security/tests/security.test.mjs security/tests/workflow.test.mjs security/tests/reception-delete-page.test.mjs security/tests/reception-entry.test.mjs security/tests/reception-list.test.mjs security/tests/waiting-sku.test.mjs security/tests/lead-storage.test.mjs security/tests/lead-price.test.mjs security/tests/mail-vars.test.mjs
+        run: node --experimental-vm-modules --test security/tests/security.test.mjs security/tests/workflow.test.mjs security/tests/reception-delete-page.test.mjs security/tests/reception-entry.test.mjs security/tests/reception-list.test.mjs security/tests/waiting-sku.test.mjs security/tests/lead-storage.test.mjs security/tests/lead-price.test.mjs security/tests/mail-vars.test.mjs security/tests/sell-pages.test.mjs
       - name: Verify reception status links and filtered item lists without external services
         run: node --experimental-vm-modules --test security/tests/reception-status-filter.test.mjs security/tests/reception-status-ui.test.mjs
       - name: Verify internal article profiles and external ERP authority
