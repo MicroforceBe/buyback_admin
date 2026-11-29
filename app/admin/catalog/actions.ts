@@ -4,6 +4,7 @@ import { requireAccess } from '@/lib/security/access';
 
 
 import { revalidatePath } from 'next/cache';
+import { refreshSellPagesInBackground } from '@/lib/shopify/sellPagesRun';
 import { supabaseAdmin as supabaseAdminExport } from '@/lib/supabaseAdmin';
 
 // Sommige projecten exporteren een client, andere een factory.
@@ -186,6 +187,7 @@ export async function saveCatalogRowField(
   if (error) throw new Error(error.message);
 
   revalidatePath('/admin/catalog');
+  refreshSellPagesInBackground();
   return { ok: true };
 }
 
@@ -248,6 +250,7 @@ export async function createCatalogRow(payload: Partial<CatalogRow>) {
   if (error) throw new Error(error.message);
 
   revalidatePath('/admin/catalog');
+  refreshSellPagesInBackground();
   return { ok: true, id: data?.id as number };
 }
 
@@ -259,6 +262,7 @@ export async function deleteCatalogRow(id: number) {
   const { error } = await sb.from('buyback_catalog').delete().eq('id', id);
   if (error) throw new Error(error.message);
   revalidatePath('/admin/catalog');
+  refreshSellPagesInBackground();
   return { ok: true };
 }
 
@@ -318,6 +322,7 @@ export async function uploadCatalogRowImage(form: FormData) {
   }
 
   revalidatePath('/admin/catalog');
+  refreshSellPagesInBackground();
   return { ok: true as const, url: publicUrl, path };
 }
 
@@ -383,6 +388,7 @@ export async function uploadCategoryImage(form: FormData) {
   }
 
   revalidatePath('/admin/catalog');
+  refreshSellPagesInBackground();
   return { ok: true as const, url: publicUrl, path };
 }
 

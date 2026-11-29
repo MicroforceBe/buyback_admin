@@ -52,3 +52,8 @@ test('hourly cron behind CRON_SECRET', () => {
   assert.ok(JSON.parse(read('vercel.json')).crons.find(c => c.path === '/api/sell-pages'));
   assert.match(read('app/api/sell-pages/route.ts'), /bearerMatches\(request\.headers\.get\('authorization'\), process\.env\.CRON_SECRET\)/);
 });
+test('catalog changes refresh the sell pages in the background, after the response', () => {
+  const actions = read('app/admin/catalog/actions.ts');
+  assert.equal((actions.match(/refreshSellPagesInBackground\(\);/g) || []).length, 5);
+  assert.match(read('lib/shopify/sellPagesRun.ts'), /after\(async \(\) =>/);
+});
