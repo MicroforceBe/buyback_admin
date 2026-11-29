@@ -105,7 +105,13 @@ export async function POST(req: Request) {
 
     // idempotency (optioneel)
     idempotency_key = null,
+
+    // taal van de klant (tool): nl, fr of en
+    language: rawLanguage = null,
   } = body || {};
+  const language = ['nl', 'fr', 'en'].includes(String(rawLanguage || '').slice(0, 2).toLowerCase())
+    ? String(rawLanguage).slice(0, 2).toLowerCase()
+    : 'nl';
 
   if (!model || !answers || typeof base_price_cents !== 'number' || typeof final_price_cents !== 'number') {
     return j({ error: 'Missing fields: model, answers, base_price_cents, final_price_cents' }, 400);
@@ -118,7 +124,7 @@ export async function POST(req: Request) {
 
   let quote: Awaited<ReturnType<typeof verifyLeadPrice>>;
   try {
-    quote = await verifyLeadPrice(supabase, body);
+    quote = await verifyLeadPrice(supabase, { ...body, language });
   } catch (error) {
     if (error instanceof LeadPriceError) return j({ error: error.message, code: error.code }, error.status);
     return j({ error: 'Prijscontrole tijdelijk niet beschikbaar.', code: 'QUOTE_UNAVAILABLE' }, 503);
@@ -188,6 +194,7 @@ export async function POST(req: Request) {
       order_code,
       idempotency_key,
       questions_answers_html, // Safe summary from the verified catalog labels.
+      language,
     }])
     .select('id, order_code, email')
     .single();
@@ -207,6 +214,7 @@ export async function POST(req: Request) {
 
     const mailRes = await sendStatusMail({
       to,                       // ontvanger
+      language,
       first_name,
       last_name,
       order_code,

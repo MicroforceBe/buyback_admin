@@ -15,11 +15,18 @@ const MAX_CENTS = 2147483647;
 function renderAnswerSummary(rows: Array<{ question: string; answer: string }>): string {
   const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  return '<h3 style="margin:18px 0 6px;font-size:14px;">Vragen en antwoorden</h3>' +
-    '<table style="border-collapse:collapse;width:100%;margin:12px 0;font-size:14px;">' +
-    '<tbody>' + rows.map(row => '<tr><td style="padding:6px 8px;border:1px solid #e5e7eb;width:45%;color:#6b7280;">' +
-      escape(row.question) + '</td><td style="padding:6px 8px;border:1px solid #e5e7eb;">' +
-      escape(row.answer) + '</td></tr>').join('') + '</tbody></table>';
+  // Huisstijl mails (29/11/2026): de titel "Jouw antwoorden" staat in de template zelf.
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;">' +
+    rows.map((row, i) => {
+      const line = i < rows.length - 1 ? 'border-bottom:1px solid #eef3f7;' : '';
+      return '<tr><td style="padding:8px 8px 8px 0;' + line + 'color:#4a5b6b;">' + escape(row.question) +
+        '</td><td align="right" style="padding:8px 0;' + line + 'font-weight:bold;color:#0b1f33;">' + escape(row.answer) + '</td></tr>';
+    }).join('') + '</table>';
+}
+function localized(block: Record<string, any>, field: string, lang: string): string {
+  const own = lang !== 'nl' ? block[field + '_' + lang] : null;
+  const value = typeof own === 'string' && own.trim() ? own : block[field];
+  return typeof value === 'string' ? value : '';
 }
 function money(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_CENTS;
@@ -67,7 +74,7 @@ function fixedDelta(option: any): number {
   if (unit === 'eur' || unit === '€') return Math.round(n * 100);
   return Math.abs(n) <= 200 ? Math.round(n * 100) : Math.round(n);
 }
-export function calculateLeadQuote(baseCents: number, rules: {questions: Record<string, any>; order?: string[]}, answers: any, voucher: boolean) {
+export function calculateLeadQuote(baseCents: number, rules: {questions: Record<string, any>; order?: string[]}, answers: any, voucher: boolean, lang: string = 'nl') {
   if (!money(baseCents)) throw configError();
   if (!object(answers) || typeof voucher !== 'boolean') throw invalid();
   const entries = Object.entries(rules.questions);
@@ -91,8 +98,8 @@ export function calculateLeadQuote(baseCents: number, rules: {questions: Record<
     if (matches.length !== 1) throw invalid();
     const option = matches[0];
     answerRows.push({
-      question: typeof block.title === 'string' && block.title.trim() ? block.title : key,
-      answer: typeof option.label === 'string' && option.label.trim() ? option.label : answer,
+      question: localized(block, 'title', lang).trim() || key,
+      answer: localized(option, 'label', lang).trim() || answer,
     });
     const kind = String(option.type ?? option.kind ?? 'fixed').toLowerCase();
     if (kind === 'percent' || kind === 'percentage') price = Math.round(price * percentFactor(option));
@@ -157,7 +164,8 @@ export async function verifyLeadPrice(db: any, input: any) {
     const parsed = parseObject(setResult.data.questions);
     rules = normalizeRules({ ...parsed, question_order: setResult.data.order ?? parsed.question_order });
   }
-  const quote = calculateLeadQuote(base, rules, input.answers, input.wants_voucher ?? false);
+  const quote = calculateLeadQuote(base, rules, input.answers, input.wants_voucher ?? false,
+    ['fr', 'en'].includes(input.language) ? input.language : 'nl');
   if (input.base_price_cents !== quote.base_price_cents || input.final_price_cents !== quote.final_price_cents) {
     throw new LeadPriceError('QUOTE_CHANGED', 409);
   }

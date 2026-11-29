@@ -108,3 +108,14 @@ test('malformed or ambiguous catalog/rules are refused with safe configuration e
  const h=await harness();for(const q of [{questions:{}},{questions:{functional:{options:[]}}},{questions:{functional:{options:[{key:'x',type:'unexpected',value:0}]}}},{questions:{functional:{options:[{key:'x',type:'percent',value:'invalid'}]}}}])assert.throws(()=>h.price.calculateLeadQuote(10000,q,{functional:'x'},false));
  const ambiguous=await harness({catalog:[{model:'TEST Device',category:'TEST',variant:null,capacity_gb:128,base_price_cents:10000,active:true},{model:'TEST Device',category:'OTHER',variant:null,capacity_gb:128,base_price_cents:10000,active:true}]});await assert.rejects(ambiguous.price.verifyLeadPrice(ambiguous.db,payload),e=>e.status===503);
 });
+test('lead stores the customer language and mails in it, unknown values become nl',async()=>{
+ const h=await harness();let response=await h.route.POST(request({...payload,language:'fr'}));assert.equal(response.status,201);
+ assert.equal(h.state.writes[0].language,'fr');assert.equal(h.state.mails[0].language,'fr');
+ const h2=await harness();response=await h2.route.POST(request({...payload,language:'<script>'}));assert.equal(response.status,201);
+ assert.equal(h2.state.writes[0].language,'nl');
+});
+test('answer summary uses the French labels when present',()=>{
+ return harness().then(h=>{const fr={questions:{functional:{title:'Werkt alles?',title_fr:'Tout fonctionne ?',options:[{key:'good',label:'Ja',label_fr:'Oui',type:'fixed',value:0,unit:'cents',active:true}]}},order:['functional']};
+ const q=h.price.calculateLeadQuote(10000,fr,{functional:'good'},false,'fr');assert.match(q.questions_answers_html,/Tout fonctionne/);assert.match(q.questions_answers_html,/Oui/);
+ const n=h.price.calculateLeadQuote(10000,fr,{functional:'good'},false);assert.match(n.questions_answers_html,/Werkt alles/);});
+});

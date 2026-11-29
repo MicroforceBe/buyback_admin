@@ -598,6 +598,9 @@ export async function resyncSendcloudLabelAction(formData: FormData) {
         "shop_location",
         "shop_id",
         "questions_answers_html",
+        "language",
+        "final_price_with_voucher_cents",
+        "created_at",
         "street",
         "house_number",
         "postal_code",
@@ -674,12 +677,16 @@ export async function resyncSendcloudLabelAction(formData: FormData) {
         last_name: (lead as any).last_name,
         order_code: (lead as any).order_code,
         status: "label_created",
-        language: "nl",
+        language: (lead as any).language || "nl",
         model: (lead as any).model,
         capacity_gb: (lead as any).capacity_gb,
         variant: (lead as any).variant ?? null,
-        final_price_cents: (lead as any).final_price_cents,
+        final_price_cents:
+          (lead as any).wants_voucher && typeof (lead as any).final_price_with_voucher_cents === "number"
+            ? (lead as any).final_price_with_voucher_cents
+            : (lead as any).final_price_cents,
         wants_voucher: (lead as any).wants_voucher ?? null,
+        created_at: (lead as any).created_at ?? null,
         iban: (lead as any).iban ?? null,
         delivery_method: (lead as any).delivery_method,
         shop_location: (lead as any).shop_location,
@@ -1000,6 +1007,7 @@ export async function updateLeadInlineAction(formData: FormData) {
     "questions_answers_html",
     "cancel_reason",
     "status_history",
+    "language",
   ].join(", ");
 
   const { data: after, error: updErr } = await sb
@@ -1110,12 +1118,16 @@ export async function updateLeadInlineAction(formData: FormData) {
         last_name: (after as any).last_name,
         order_code: (after as any).order_code,
         status: newStatus as BuybackStatus,
-        language: "nl",
+        language: (after as any).language || "nl",
         model: (after as any).model,
         capacity_gb: (after as any).capacity_gb,
         variant: (after as any).variant ?? null,
-        final_price_cents: (after as any).final_price_cents,
+        final_price_cents:
+          (after as any).wants_voucher && typeof (after as any).final_price_with_voucher_cents === "number"
+            ? (after as any).final_price_with_voucher_cents
+            : (after as any).final_price_cents,
         wants_voucher: (after as any).wants_voucher ?? null,
+        created_at: (after as any).created_at ?? null,
         iban: (after as any).iban ?? null,
         delivery_method: (after as any).delivery_method,
         shop_location: (after as any).shop_location,
