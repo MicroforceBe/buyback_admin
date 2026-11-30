@@ -192,6 +192,7 @@ export function googleCategory(kind: string): string | undefined {
 
 // Colour names as they appear in the titles (longest first, so "Space Black" wins over "Black").
 const COLORS = ['Natural Titanium', 'White Titanium', 'Black Titanium', 'Blue Titanium', 'Desert Titanium', 'Deep Purple', 'Space Black', 'Space Grey', 'Space Gray', 'Sierra Blue', 'Alpine Green', 'Pacific Blue', 'Marble Grey', 'Onyx Black', 'Rose Gold',
+  'Ultramarine', 'Teal', 'Deep Blue', 'Cosmic Orange', 'Sky Blue', 'Cloud White', 'Light Gold', 'Lavender', 'Sage', 'Mist Blue',
   'Midnight', 'Starlight', 'Graphite', 'Silver', 'Gold', 'Black', 'White', 'Blue', 'Green', 'Pink', 'Red', 'Purple', 'Yellow', 'Grey', 'Gray', 'Titanium', 'Beige']
   .sort((a, b) => b.length - a.length);
 
@@ -218,6 +219,39 @@ export function specsOf(title: string, kind: string): { storage?: string; memory
     return m ? { storage: gb(m[1], m[2]) } : {};
   }
   return {};
+}
+
+// Dutch colour names for the feed title (Apple's Dutch names where they exist); other colours keep their name.
+const COLOR_NL: Record<string, string> = {
+  'Midnight': 'Middernacht', 'Starlight': 'Sterrenlicht', 'Space Grey': 'Spacegrijs', 'Space Gray': 'Spacegrijs', 'Space Black': 'Spacezwart',
+  'Graphite': 'Grafiet', 'Silver': 'Zilver', 'Gold': 'Goud', 'Rose Gold': 'Roségoud', 'Black': 'Zwart', 'White': 'Wit', 'Blue': 'Blauw',
+  'Green': 'Groen', 'Pink': 'Roze', 'Red': 'Rood', 'Purple': 'Paars', 'Yellow': 'Geel', 'Grey': 'Grijs', 'Gray': 'Grijs',
+  'Sierra Blue': 'Sierrablauw', 'Alpine Green': 'Alpengroen', 'Pacific Blue': 'Pacifisch blauw', 'Deep Purple': 'Dieppaars',
+  'Natural Titanium': 'Naturel titanium', 'White Titanium': 'Wit titanium', 'Black Titanium': 'Zwart titanium',
+  'Blue Titanium': 'Blauw titanium', 'Desert Titanium': 'Woestijntitanium', 'Onyx Black': 'Onyx zwart', 'Marble Grey': 'Marmergrijs',
+};
+const GRADE_NL: Record<string, string> = { '5': 'Als nieuw', '4': 'Zeer goed', '3': 'Goed' };
+
+/**
+ * Shopping title a shopper understands (Olivier, 30/11: "iPhone 14 256GB Midnight Refurbished 4* M" says nothing):
+ * "iPhone 14 256 GB Middernacht – Zeer goed" (no "Refurbished": Google already shows the condition, Olivier 30/11). Only phones and tablets whose ERP title has a clear model,
+ * storage and grade; anything else keeps the shop title. Colour from the title, so it is never guessed.
+ */
+export function feedTitle(title: string, kind: string, stars: string | null): string | null {
+  if (kind !== 'Smartphone' && kind !== 'Tablet') return null;
+  const grade = stars ? GRADE_NL[stars] : undefined;
+  if (!grade) return null;
+  const m = title.match(/^(.*?)\s+(\d+)\s*(GB|TB)\b(.*)$/i);
+  if (!m) return null;
+  let model = m[1].replace(/\brefurbished\b/ig, '').replace(/\s+/g, ' ').trim();
+  if (!model) return null;
+  if (/^galaxy\b/i.test(model)) model = `Samsung ${model}`;
+  const rest = m[4];
+  const color = colorOf(rest);
+  const colorNl = color ? (COLOR_NL[color] ?? color) : (/\bSG\b/.test(rest) ? 'Spacegrijs' : '');
+  const cellular = kind === 'Tablet' && /\b(5G|4G|LTE|cellular)\b/i.test(rest) ? 'Wi-Fi + Cellular' : kind === 'Tablet' && /\bwi-?fi\b/i.test(rest) ? 'Wi-Fi' : '';
+  const parts = [`${model} ${m[2]} ${m[3].toUpperCase()}`, cellular, colorNl].filter(Boolean).join(' ');
+  return `${parts} – ${grade}`.slice(0, 150);
 }
 
 const BATTERY_KINDS = new Set(['Smartphone', 'Tablet', 'Laptop', 'Smartwatch']);
@@ -355,7 +389,7 @@ export function productOffers(p: FeedProduct, opts: { test: boolean; storeCodes?
       ...(specs.memory ? [{ sectionName: 'Specificaties', attributeName: 'Werkgeheugen', attributeValue: specs.memory }] : []),
       ...(stars ? [{ sectionName: 'Staat', attributeName: 'Kwaliteitsklasse', attributeValue: `${stars} sterren` }] : []),
     ];
-    const title = (many && v.title && v.title !== 'Default Title' ? `${p.title} - ${v.title}` : p.title).slice(0, 150);
+    const title = (variantTitle ? null : feedTitle(p.title, kind, stars)) ?? (many && v.title && v.title !== 'Default Title' ? `${p.title} - ${v.title}` : p.title).slice(0, 150);
     const input: ProductInput = {
       offerId: `${opts.test ? TEST_PREFIX : ''}${v.legacyResourceId}`,
       contentLanguage: CONTENT_LANGUAGE,
