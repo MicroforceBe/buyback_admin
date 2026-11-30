@@ -1,7 +1,7 @@
 // Own Google Merchant feed: status, last runs and (for admins) the settings. Replaces the Channable feed.
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { createShopifyClient, shopifyConfig } from '@/lib/shopify/client';
-import { createFeedDataSourceAction, runFeedAction, saveFeedSettingsAction, saveStoreCodesAction } from './actions';
+import { createFeedDataSourceAction, createFrenchFeedDataSourceAction, runFeedAction, saveFeedSettingsAction, saveStoreCodesAction } from './actions';
 import PendingButton from '@/components/ui/PendingButton';
 
 /** Active Shopify locations (name -> id), or null when Shopify is not reachable. */
@@ -16,7 +16,7 @@ type Run = { id: string; mode: string; status: string; started_at: string; count
 
 export default async function FeedSection({ isAdmin }: { isAdmin: boolean }) {
   const [{ data: settings, error }, { data: runs }, { count: live }, { count: test }] = await Promise.all([
-    supabaseAdmin.from('merchant_feed_settings').select('mode,data_source,test_products,max_changes,store_codes,updated_at,updated_by').eq('id', true).maybeSingle(),
+    supabaseAdmin.from('merchant_feed_settings').select('*').eq('id', true).maybeSingle(),
     supabaseAdmin.from('merchant_feed_runs').select('id,mode,status,started_at,counts,error').order('started_at', { ascending: false }).limit(5),
     supabaseAdmin.from('merchant_feed_items').select('offer_id', { count: 'exact', head: true }).eq('test', false),
     supabaseAdmin.from('merchant_feed_items').select('offer_id', { count: 'exact', head: true }).eq('test', true),
@@ -39,6 +39,7 @@ export default async function FeedSection({ isAdmin }: { isAdmin: boolean }) {
           <dl className="grid grid-cols-[10rem_1fr] gap-y-1">
             <dt className="text-slate-500">Modus</dt><dd className="font-semibold">{MODE[settings.mode] ?? settings.mode}</dd>
             <dt className="text-slate-500">Gegevensbron</dt><dd>{settings.data_source ?? <span className="text-slate-400">nog niet aangemaakt</span>}</dd>
+            <dt className="text-slate-500">Franse gegevensbron</dt><dd>{(settings as { data_source_fr?: string | null }).data_source_fr ?? <span className="text-slate-400">nog niet aangemaakt (alleen Nederlandse aanbiedingen)</span>}</dd>
             <dt className="text-slate-500">In Merchant Center</dt><dd>{live ?? 0} producten{test ? ` · ${test} test` : ''}</dd>
             <dt className="text-slate-500">Noodrem</dt><dd>max. {settings.max_changes} wijzigingen per run</dd>
             <dt className="text-slate-500">Voorraad per winkel</dt><dd>{Object.keys(storeCodes).length ? Object.values(storeCodes).join(', ') : <span className="text-slate-400">geen winkelcodes</span>}</dd>
@@ -52,6 +53,9 @@ export default async function FeedSection({ isAdmin }: { isAdmin: boolean }) {
               ))}
               <button className="rounded-xl border px-4 py-1.5 text-sm">Winkelcodes bewaren</button>
             </form>
+          )}
+          {isAdmin && settings.data_source && !(settings as { data_source_fr?: string | null }).data_source_fr && (
+            <form action={createFrenchFeedDataSourceAction} className="mt-4"><button className="rounded-xl border px-4 py-2 text-sm">Franse gegevensbron aanmaken in Merchant Center</button></form>
           )}
           {isAdmin && !settings.data_source && (
             <form action={createFeedDataSourceAction} className="mt-4"><button className="rounded-xl bg-slate-900 px-4 py-2 text-white">Gegevensbron aanmaken in Merchant Center</button></form>

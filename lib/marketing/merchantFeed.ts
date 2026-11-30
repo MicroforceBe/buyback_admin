@@ -89,7 +89,17 @@ export function pickupLocations(nodes: { id: string; isActive: boolean; localPic
   return new Set(nodes.filter(n => n.isActive && n.localPickupSettingsV2).map(n => n.id));
 }
 /** local: the stock per store (only stores with a store code); localHash '' when there is none. */
-export type FeedOffer = { productId: string; input: ProductInput; hash: string; local: LocalInventory[]; localHash: string };
+export type FeedOffer = { productId: string; input: ProductInput; hash: string; local: LocalInventory[]; localHash: string; key?: string };
+/** Languages of the feed for Belgium: Dutch (the original offers, ledger key = offer ID) and French (ledger key "fr~<offer ID>"). */
+export const FEED_LANGUAGES = ['nl', 'fr'] as const;
+export type FeedLanguage = typeof FEED_LANGUAGES[number];
+/** Ledger key of an offer: the offer ID for Dutch (as before), "<language>~<offer ID>" for another language. */
+export const ledgerKey = (o: Pick<FeedOffer, 'key' | 'input'>) => o.key ?? o.input.offerId;
+/** Google's product name for a ledger key. */
+export function googleName(key: string): string {
+  const m = key.match(/^([a-z]{2})~(.+)$/);
+  return m ? `${m[1]}~${FEED_LABEL}~${m[2]}` : `${CONTENT_LANGUAGE}~${FEED_LABEL}~${key}`;
+}
 /** Shopify location ID -> Google Business Profile store code. */
 export type StoreCodes = Record<string, string>;
 
@@ -231,15 +241,35 @@ const COLOR_NL: Record<string, string> = {
   'Blue Titanium': 'Blauw titanium', 'Desert Titanium': 'Woestijntitanium', 'Onyx Black': 'Onyx zwart', 'Marble Grey': 'Marmergrijs',
 };
 const GRADE_NL: Record<string, string> = { '5': 'Als nieuw', '4': 'Zeer goed', '3': 'Goed' };
+// French colour names (Apple's French names where they exist, the same as the webshop's colour swatches).
+const COLOR_FR: Record<string, string> = {
+  'Midnight': 'Minuit', 'Starlight': 'Lumière stellaire', 'Space Grey': 'Gris sidéral', 'Space Gray': 'Gris sidéral', 'Space Black': 'Noir sidéral',
+  'Graphite': 'Graphite', 'Silver': 'Argent', 'Gold': 'Or', 'Rose Gold': 'Or rose', 'Black': 'Noir', 'White': 'Blanc', 'Blue': 'Bleu',
+  'Green': 'Vert', 'Pink': 'Rose', 'Red': 'Rouge', 'Purple': 'Mauve', 'Yellow': 'Jaune', 'Grey': 'Gris', 'Gray': 'Gris',
+  'Sierra Blue': 'Bleu alpin', 'Alpine Green': 'Vert alpin', 'Pacific Blue': 'Bleu Pacifique', 'Deep Purple': 'Violet intense',
+  'Natural Titanium': 'Titane naturel', 'White Titanium': 'Titane blanc', 'Black Titanium': 'Titane noir',
+  'Blue Titanium': 'Titane bleu', 'Desert Titanium': 'Titane désert', 'Onyx Black': 'Noir onyx', 'Marble Grey': 'Gris marbre',
+};
+const GRADE_FR: Record<string, string> = { '5': 'Comme neuf', '4': 'Très bon', '3': 'Bon' };
+// Highlights in French, by their Dutch text.
+const HIGHLIGHT_FR: Record<string, string> = {
+  'Premium originele kwaliteit': 'Qualité premium d’origine', '2 jaar garantie': 'Garantie de 2 ans',
+  'Gecontroleerd op 40 punten': 'Contrôlé sur 40 points', 'Gecontroleerd op 50 punten': 'Contrôlé sur 50 points', 'Met kwaliteitsgarantie': 'Avec garantie de qualité',
+  'Batterij in goede staat': 'Batterie en bon état', 'Batterij minimaal 85%': 'Batterie minimum 85 %',
+  'Batterij minimaal 80%': 'Batterie minimum 80 %', 'Batterij minimaal 85% of kies een nieuwe batterij': 'Batterie minimum 85 % ou batterie neuve au choix',
+  'Batterij minimaal 80% of kies een nieuwe batterij': 'Batterie minimum 80 % ou batterie neuve au choix',
+};
+export const highlightFr = (nl: string) => HIGHLIGHT_FR[nl] ?? null;
+
 
 /**
  * Shopping title a shopper understands (Olivier, 30/11: "iPhone 14 256GB Midnight Refurbished 4* M" says nothing):
  * "iPhone 14 256 GB Middernacht – Zeer goed" (no "Refurbished": Google already shows the condition, Olivier 30/11). Only phones and tablets whose ERP title has a clear model,
  * storage and grade; anything else keeps the shop title. Colour from the title, so it is never guessed.
  */
-export function feedTitle(title: string, kind: string, stars: string | null): string | null {
+export function feedTitle(title: string, kind: string, stars: string | null, lang: FeedLanguage = 'nl'): string | null {
   if (kind !== 'Smartphone' && kind !== 'Tablet') return null;
-  const grade = stars ? GRADE_NL[stars] : undefined;
+  const grade = stars ? (lang === 'fr' ? GRADE_FR : GRADE_NL)[stars] : undefined;
   if (!grade) return null;
   const m = title.match(/^(.*?)\s+(\d+)\s*(GB|TB)\b(.*)$/i);
   if (!m) return null;
@@ -248,9 +278,11 @@ export function feedTitle(title: string, kind: string, stars: string | null): st
   if (/^galaxy\b/i.test(model)) model = `Samsung ${model}`;
   const rest = m[4];
   const color = colorOf(rest);
-  const colorNl = color ? (COLOR_NL[color] ?? color) : (/\bSG\b/.test(rest) ? 'Spacegrijs' : '');
+  const names = lang === 'fr' ? COLOR_FR : COLOR_NL;
+  const colorNl = color ? (names[color] ?? color) : (/\bSG\b/.test(rest) ? names['Space Grey'] : '');
   const cellular = kind === 'Tablet' && /\b(5G|4G|LTE|cellular)\b/i.test(rest) ? 'Wi-Fi + Cellular' : kind === 'Tablet' && /\bwi-?fi\b/i.test(rest) ? 'Wi-Fi' : '';
-  const parts = [`${model} ${m[2]} ${m[3].toUpperCase()}`, cellular, colorNl].filter(Boolean).join(' ');
+  const unit = lang === 'fr' ? (m[3].toUpperCase() === 'TB' ? 'To' : 'Go') : m[3].toUpperCase();
+  const parts = [`${model} ${m[2]} ${unit}`, cellular, colorNl].filter(Boolean).join(' ');
   return `${parts} – ${grade}`.slice(0, 150);
 }
 
@@ -352,7 +384,7 @@ export function bfDiscount(p: Pick<FeedProduct, 'tags' | 'collections'>, now: Da
  * Offers for one Shopify product, or the reason it is not sent. Test offers carry the test prefix and
  * are excluded from every destination, so they can be checked in Merchant Center without being shown.
  */
-export function productOffers(p: FeedProduct, opts: { test: boolean; storeCodes?: StoreCodes; gtins?: Map<string, string>; pickup?: Set<string>; now?: Date }): { offers: FeedOffer[]; skip?: Skip } {
+export function productOffers(p: FeedProduct, opts: { test: boolean; storeCodes?: StoreCodes; gtins?: Map<string, string>; pickup?: Set<string>; now?: Date; languages?: readonly FeedLanguage[] }): { offers: FeedOffer[]; skip?: Skip } {
   const skip = (reason: string) => ({ offers: [], skip: { productId: p.id, title: p.title, reason } });
   if (p.status !== 'ACTIVE') return skip('niet actief');
   if (p.refurbished?.value !== 'true') return skip('niet refurbished');
@@ -430,7 +462,38 @@ export function productOffers(p: FeedProduct, opts: { test: boolean; storeCodes?
     const local = localInventories(v, opts.storeCodes ?? {}, opts.pickup);
     return { productId: p.id, input, hash: offerHash(input), local, localHash: localHashOf(local) };
   });
-  return { offers };
+  if (!(opts.languages ?? ['nl']).includes('fr')) return { offers };
+  return { offers: [...offers, ...offers.map(o => frenchOffer(o, p, kind, stars, highlights))] };
+}
+
+/**
+ * The French offer for Belgium (Olivier, 30/11): same device, price, stock and labels, with a French title,
+ * description, highlights and the French page. Ledger key "fr~<offer ID>".
+ */
+function frenchOffer(o: FeedOffer, p: FeedProduct, kind: string, stars: string | null, highlights: string[]): FeedOffer {
+  const a = o.input.productAttributes;
+  const plainTitle = a.title === feedTitle(p.title, kind, stars) || a.title === p.title;
+  const title = (plainTitle ? feedTitle(p.title, kind, stars, 'fr') : null) ?? a.title;
+  const hlFr = highlights.map(highlightFr).filter((h): h is string => !!h);
+  const what = ({ Smartphone: 'Smartphone', Tablet: 'Tablette', Laptop: 'Ordinateur portable', Desktop: 'Ordinateur', Monitor: 'Écran', Smartwatch: 'Montre connectée' } as Record<string, string>)[kind] ?? 'Appareil';
+  const description = [`${title}.`, `${what} reconditionné par Microforce.`, ...hlFr.map(h => `${h}.`)].join(' ').slice(0, 5000);
+  const details = (a.productDetails ?? []).map(d => ({
+    sectionName: d.sectionName === 'Staat' ? 'État' : 'Caractéristiques',
+    attributeName: ({ Opslagcapaciteit: 'Capacité de stockage', Werkgeheugen: 'Mémoire vive', Kwaliteitsklasse: 'Classe de qualité' } as Record<string, string>)[d.attributeName] ?? d.attributeName,
+    attributeValue: d.attributeValue.replace(/ sterren$/, ' étoiles').replace(/ GB\b/, ' Go').replace(/ TB\b/, ' To'),
+  }));
+  const input: ProductInput = {
+    ...o.input,
+    contentLanguage: 'fr',
+    productAttributes: {
+      ...a, title, description,
+      link: a.link.replace(/^(https?:\/\/[^/]+)\/(?!fr\/)/, '$1/fr/'),
+      ...(hlFr.length >= 2 ? { productHighlights: hlFr } : { productHighlights: undefined }),
+      ...(details.length ? { productDetails: details } : {}),
+    },
+  };
+  if (!input.productAttributes.productHighlights) delete input.productAttributes.productHighlights;
+  return { ...o, key: `fr~${o.input.offerId}`, input, hash: offerHash(input) };
 }
 
 export type SentRow = { offer_id: string; hash: string; test: boolean; sent_at: string; local_hash?: string | null; local_stores?: string[] | null; local_sent_at?: string | null };
@@ -448,19 +511,19 @@ export const LOCAL_REFRESH_AFTER_DAYS = 1;
  */
 export function planFeed(offers: FeedOffer[], sent: SentRow[], opts: { test: boolean; now?: Date }) {
   const byId = new Map(sent.map(r => [r.offer_id, r]));
-  const wanted = new Set(offers.map(o => o.input.offerId));
+  const wanted = new Set(offers.map(o => ledgerKey(o)));
   const staleBefore = (opts.now ?? new Date()).getTime() - REFRESH_AFTER_DAYS * 86_400_000;
   const localStaleBefore = (opts.now ?? new Date()).getTime() - LOCAL_REFRESH_AFTER_DAYS * 86_400_000;
-  const upserts = offers.filter(o => byId.get(o.input.offerId)?.hash !== o.hash);
+  const upserts = offers.filter(o => byId.get(ledgerKey(o))?.hash !== o.hash);
   const refreshes = offers
-    .filter(o => { const r = byId.get(o.input.offerId); return r && r.hash === o.hash && new Date(r.sent_at).getTime() < staleBefore; })
-    .sort((a, b) => new Date(byId.get(a.input.offerId)!.sent_at).getTime() - new Date(byId.get(b.input.offerId)!.sent_at).getTime());
+    .filter(o => { const r = byId.get(ledgerKey(o)); return r && r.hash === o.hash && new Date(r.sent_at).getTime() < staleBefore; })
+    .sort((a, b) => new Date(byId.get(ledgerKey(a))!.sent_at).getTime() - new Date(byId.get(ledgerKey(b))!.sent_at).getTime());
   const deletes = sent.filter(r => !wanted.has(r.offer_id) && (opts.test ? r.test : true)).map(r => r.offer_id);
   // Stock per store only for offers Google already has (sent in an earlier run): when it changed, when a
   // store lost its code (that store's stock is removed at Google), or when it gets old (it expires too).
   const local: LocalUpdate[] = [];
   for (const o of offers) {
-    const r = byId.get(o.input.offerId);
+    const r = byId.get(ledgerKey(o));
     if (!r) continue;
     const now = new Set((o.local ?? []).map(l => l.storeCode));
     const removeStores = (r.local_stores ?? []).filter(code => !now.has(code));

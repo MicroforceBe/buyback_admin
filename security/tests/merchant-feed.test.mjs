@@ -207,14 +207,14 @@ test('live run sends new offers, removes gone ones, and records what was sent', 
   const run = await runModule();
   const { tables, db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100 }, [{ offer_id: 'old', product_id: 'P', hash: 'h', test: false, sent_at: new Date().toISOString() }]);
   const inserted = [], removed = [];
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([product(), product({ id: 'gid://shopify/Product/2', refurbished: { value: 'false' } })]), google, insert: async (g, i) => { inserted.push(i.offerId); }, remove: async (g, n) => { removed.push(n); } }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([product(), product({ id: 'gid://shopify/Product/2', refurbished: { value: 'false' } })]), google, insert: async (g, i) => { inserted.push(i.offerId); }, remove: async (g, n) => { removed.push(n); } }));
   assert.equal(r.status, 'succeeded');
   assert.deepEqual(inserted, ['11']);
   assert.deepEqual(removed, ['nl~BE~old']);
   assert.deepEqual(tables.merchant_feed_items.map(i => i.offer_id), ['11']);
   assert.equal(r.counts.skippedReasons['niet refurbished'], 1);
   // Second run: nothing changed, nothing sent.
-  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([product()]), google, insert: async () => { throw new Error('should not send'); }, remove: async () => { throw new Error('should not remove'); } }));
+  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([product()]), google, insert: async () => { throw new Error('should not send'); }, remove: async () => { throw new Error('should not remove'); } }));
   assert.equal(again.status, 'succeeded');
   assert.equal(again.counts.unchanged, 1);
 });
@@ -223,17 +223,17 @@ test('the brake stops a run before anything is sent; off mode does nothing', asy
   const run = await runModule();
   const { db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 1 });
   const two = [product(), product({ id: 'gid://shopify/Product/2', legacyResourceId: '2', variants: { nodes: [{ ...product().variants.nodes[0], legacyResourceId: '12' }] } })];
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop(two), google, insert: async () => { throw new Error('no'); }, remove: async () => { throw new Error('no'); } }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop(two), google, insert: async () => { throw new Error('no'); }, remove: async () => { throw new Error('no'); } }));
   assert.equal(r.status, 'stopped');
   assert.match(r.error, /Noodrem/);
   const off = fakeDb({ mode: 'off', data_source: null, test_products: [], max_changes: 1 });
-  assert.equal(plain(await run.runMerchantFeed({ trigger: 'cron', actor: 't' }, { db: off.db, client: shop([]), google })).status, 'skipped');
+  assert.equal(plain(await run.runMerchantFeed({ trigger: 'cron', actor: 't' }, { languages: ['nl'],  db: off.db, client: shop([]), google })).status, 'skipped');
 });
 
 test('test run only loads the listed products and failures are reported per offer', async () => {
   const run = await runModule();
   const { tables, db } = fakeDb({ mode: 'test', data_source: google.dataSource, test_products: ['gid://shopify/Product/1'], max_changes: 100 }, [{ offer_id: '55', product_id: 'P', hash: 'h', test: false, sent_at: new Date().toISOString() }]);
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([product()]), google, insert: async () => { throw new Error('Google zegt nee'); }, remove: async () => { throw new Error('live offer must stay'); } }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([product()]), google, insert: async () => { throw new Error('Google zegt nee'); }, remove: async () => { throw new Error('live offer must stay'); } }));
   assert.equal(r.status, 'failed');
   assert.deepEqual(r.counts.errors, [{ offerId: 'test-11', reason: 'Google zegt nee' }]);
   assert.deepEqual(tables.merchant_feed_items.map(i => i.offer_id), ['55']);
@@ -264,7 +264,7 @@ test('the ledger is read page by page, so a large feed is never treated as new',
   many.push({ offer_id: '11', product_id: p.id, hash: offer.hash, test: false, sent_at: new Date().toISOString() });
   const { db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 5000 }, many);
   const removed = [];
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([p]), google, insert: async () => { throw new Error('unchanged offer must not be sent'); }, remove: async (g, n) => { removed.push(n); } }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([p]), google, insert: async () => { throw new Error('unchanged offer must not be sent'); }, remove: async (g, n) => { removed.push(n); } }));
   assert.equal(r.counts.toRemove, 2500);
   assert.equal(r.counts.unchanged, 1);
   assert.equal(r.counts.toSend, 0);
@@ -278,7 +278,7 @@ test('products with more than one page of variants are completed before planning
   const more = { [p.id]: { c1: { variants: { pageInfo: { hasNextPage: true, endCursor: 'c2' }, nodes: [v('32')] } }, c2: { variants: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [v('33')] } } } };
   const { db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100 });
   const sent = [];
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([p], more), google, insert: async (g, i) => { sent.push(i.offerId); }, remove: async () => {} }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([p], more), google, insert: async (g, i) => { sent.push(i.offerId); }, remove: async () => {} }));
   assert.equal(r.status, 'succeeded');
   assert.deepEqual(sent.sort(), ['31', '32', '33']);
 });
@@ -365,7 +365,7 @@ test('run sends the stock per store for offers sent earlier and remembers it', a
   const { tables, db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100, store_codes: codes },
     [{ offer_id: '11', product_id: p.id, hash: offer.hash, test: false, sent_at: new Date().toISOString(), local_hash: null }]);
   const local = [];
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([p]), google, insert: async () => { throw new Error('unchanged'); }, remove: async () => {}, insertLocal: async (g, name, inv) => { local.push([name, inv.storeCode, inv.localInventoryAttributes.availability]); } }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([p]), google, insert: async () => { throw new Error('unchanged'); }, remove: async () => {}, insertLocal: async (g, name, inv) => { local.push([name, inv.storeCode, inv.localInventoryAttributes.availability]); } }));
   assert.equal(r.status, 'succeeded');
   assert.deepEqual(local, [['nl~BE~11', 'ANTWERPEN', 'OUT_OF_STOCK'], ['nl~BE~11', 'GENTBRUGGE', 'IN_STOCK']]);
   assert.equal(tables.merchant_feed_items[0].local_hash, offer.localHash);
@@ -374,18 +374,18 @@ test('run sends the stock per store for offers sent earlier and remembers it', a
   assert.equal(r.counts.localSent, 1);
   // A store that loses its code: its stock is removed at Google, the other store is sent again.
   const removed = [], sentAgain = [];
-  const one = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db: { from: n => n === 'merchant_feed_settings' ? fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100, store_codes: { [GENT]: 'GENTBRUGGE' } }).db.from(n) : db.from(n) }, client: shop([p]), google, insert: async () => {}, remove: async () => {}, insertLocal: async (g, n, inv) => { sentAgain.push(inv.storeCode); }, removeLocal: async (g, n, code) => { removed.push(code); } }));
+  const one = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db: { from: n => n === 'merchant_feed_settings' ? fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100, store_codes: { [GENT]: 'GENTBRUGGE' } }).db.from(n) : db.from(n) }, client: shop([p]), google, insert: async () => {}, remove: async () => {}, insertLocal: async (g, n, inv) => { sentAgain.push(inv.storeCode); }, removeLocal: async (g, n, code) => { removed.push(code); } }));
   assert.equal(one.status, 'succeeded');
   assert.deepEqual(removed, ['ANTWERPEN']);
   assert.deepEqual(sentAgain, ['GENTBRUGGE']);
   assert.deepEqual(plain(tables.merchant_feed_items[0].local_stores), ['GENTBRUGGE']);
   // Same codes as last time and nothing changed: nothing is sent.
   tables.merchant_feed_settings[0].store_codes = { [GENT]: 'GENTBRUGGE' };
-  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([p]), google, insert: async () => { throw new Error('x'); }, remove: async () => {}, insertLocal: async () => { throw new Error('no local resend'); }, removeLocal: async () => { throw new Error('no removal'); } }));
+  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([p]), google, insert: async () => { throw new Error('x'); }, remove: async () => {}, insertLocal: async () => { throw new Error('no local resend'); }, removeLocal: async () => { throw new Error('no removal'); } }));
   assert.equal(again.status, 'succeeded');
   // A new offer gets its stock per store only in a later run (Google must know the product first).
   const fresh = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100, store_codes: codes });
-  const first = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db: fresh.db, client: shop([p]), google, insert: async () => {}, remove: async () => {}, insertLocal: async () => { throw new Error('too early'); } }));
+  const first = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db: fresh.db, client: shop([p]), google, insert: async () => {}, remove: async () => {}, insertLocal: async () => { throw new Error('too early'); } }));
   assert.equal(first.status, 'succeeded');
   assert.equal(first.counts.localToSend, 0);
 });
@@ -398,10 +398,10 @@ test('stock levels beyond the first page of locations are fetched before plannin
   const p = product({ variants: { nodes: [v] } });
   const levels = { I1: { k1: { inventoryLevels: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [lvl(OUD, 3)] } } } };
   const fresh = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100, store_codes: codes });
-  await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db: fresh.db, client: shop([p], {}, levels), google, insert: async () => {}, remove: async () => {} });
+  await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db: fresh.db, client: shop([p], {}, levels), google, insert: async () => {}, remove: async () => {} });
   const sent = [];
   const pickupAt = [{ id: OUD, isActive: true, localPickupSettingsV2: { pickupTime: 'ONE_HOUR' } }];
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db: fresh.db, client: shop([p], {}, levels, pickupAt), google, insert: async () => {}, remove: async () => {}, insertLocal: async (g, n, inv) => { sent.push([inv.storeCode, inv.localInventoryAttributes.quantity, inv.localInventoryAttributes.pickupSla ?? '-']); }, removeLocal: async () => { throw new Error('nothing to remove'); } }));
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db: fresh.db, client: shop([p], {}, levels, pickupAt), google, insert: async () => {}, remove: async () => {}, insertLocal: async (g, n, inv) => { sent.push([inv.storeCode, inv.localInventoryAttributes.quantity, inv.localInventoryAttributes.pickupSla ?? '-']); }, removeLocal: async () => { throw new Error('nothing to remove'); } }));
   assert.equal(r.status, 'succeeded');
   assert.deepEqual(sent, [['ANTWERPEN', '1', '-'], ['OUDENAARDE', '3', 'SAME_DAY']]);
 });
@@ -414,7 +414,7 @@ test('a partial store failure still remembers the stores written, for later remo
   const offer = f.productOffers(p, { test: false, storeCodes: codes }).offers[0];
   const { tables, db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100, store_codes: codes },
     [{ offer_id: '11', product_id: p.id, hash: offer.hash, test: false, sent_at: new Date().toISOString(), local_hash: 'previous', local_stores: [], local_sent_at: new Date().toISOString() }]);
-  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([p]), google, insert: async () => {}, remove: async () => {},
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([p]), google, insert: async () => {}, remove: async () => {},
     insertLocal: async (g, n, inv) => { if (inv.storeCode === 'ANTWERPEN') throw new Error('Google zegt nee'); } }));
   assert.equal(r.status, 'failed');
   assert.match(r.counts.errors[0].reason, /ANTWERPEN: Google zegt nee/);
@@ -424,7 +424,7 @@ test('a partial store failure still remembers the stores written, for later remo
   // All codes cleared: Gentbrugge's stock is removed at Google.
   tables.merchant_feed_settings[0].store_codes = {};
   const removed = [];
-  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([p]), google, insert: async () => {}, remove: async () => {}, insertLocal: async () => {}, removeLocal: async (g, n, code) => { removed.push(code); } }));
+  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([p]), google, insert: async () => {}, remove: async () => {}, insertLocal: async () => {}, removeLocal: async (g, n, code) => { removed.push(code); } }));
   assert.equal(again.status, 'succeeded');
   assert.deepEqual(removed, ['GENTBRUGGE']);
   assert.deepEqual(plain(tables.merchant_feed_items[0].local_stores), []);
@@ -524,7 +524,7 @@ test('the run reads the model GTINs', async () => {
   tables.model_gtins.push({ model_key: 'iphone 13 128gb midnight', gtin: '0194252707289' });
   const base = product().variants.nodes[0];
   const sent = [];
-  await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([product({ variants: { nodes: [{ ...base, barcodes: { nodes: [] } }] } })]), google, insert: async (g, i) => { sent.push(i.productAttributes.gtins); }, remove: async () => {} });
+  await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { languages: ['nl'],  db, client: shop([product({ variants: { nodes: [{ ...base, barcodes: { nodes: [] } }] } })]), google, insert: async (g, i) => { sent.push(i.productAttributes.gtins); }, remove: async () => {} });
   assert.deepEqual(plain(sent), [['0194252707289']]);
   const actions = read('app/admin/marketing/actions.ts');
   assert.match(actions, /validGtin\(rawGtin/);
@@ -550,4 +550,46 @@ test('shopping title: readable Dutch title for phones and tablets, shop title fo
   assert.equal(f.feedTitle('iPhone 15 128GB Black Nieuw in Box', 'Smartphone', null), null);
   const a = plain(f.productOffers(product(), { test: false })).offers[0].input.productAttributes;
   assert.equal(a.title, 'iPhone 13 128 GB Middernacht – Als nieuw');
+});
+
+test('French offer: same device in French, own ledger key and the French page', async () => {
+  const f = await feed();
+  const { offers } = plain(f.productOffers(product(), { test: false, languages: ['nl', 'fr'] }));
+  assert.equal(offers.length, 2);
+  const [nl, fr] = offers;
+  assert.equal(nl.key, undefined);
+  assert.equal(fr.key, 'fr~11');
+  assert.equal(fr.input.offerId, '11');
+  assert.equal(fr.input.contentLanguage, 'fr');
+  const a = fr.input.productAttributes;
+  assert.equal(a.title, 'iPhone 13 128 Go Minuit – Comme neuf');
+  assert.equal(a.link, 'https://microforce.be/fr/products/iphone-13');
+  assert.equal(a.price.amountMicros, nl.input.productAttributes.price.amountMicros);
+  assert.equal(a.customLabel0, nl.input.productAttributes.customLabel0); // same product groups in Google Ads
+  assert.match(a.description, /^iPhone 13 128 Go Minuit – Comme neuf\. Smartphone reconditionné par Microforce\./);
+  assert.ok(!a.description.includes(';'));
+  assert.ok(a.productHighlights.includes('Contrôlé sur 50 points'));
+  assert.ok(a.productHighlights.every(h => !/[a-z]+ (jaar|punten|batterij)/i.test(h)));
+  assert.deepEqual(a.productDetails.map(d => d.attributeValue), ['128 Go', '5 étoiles']);
+  assert.notEqual(fr.hash, nl.hash);
+  assert.equal(f.googleName('fr~11'), 'fr~BE~11');
+  assert.equal(f.googleName('11'), 'nl~BE~11');
+  assert.equal(f.feedTitle('iPad Pro 11 2TB Wifi Silver 4*', 'Tablet', '4', 'fr'), 'iPad Pro 11 2 To Wi-Fi Argent – Très bon');
+});
+
+test('a run sends Dutch and French offers and keeps both in the ledger', async () => {
+  const run = await runModule();
+  const { tables, db } = fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100 }, [{ offer_id: 'fr~old', product_id: 'P', hash: 'h', test: false, sent_at: new Date().toISOString() }]);
+  const inserted = [], removed = [];
+  const gfr = { ...google, dataSourceFr: google.dataSource.replace(/\d+$/, '999') };
+  const r = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([product()]), google: gfr, insert: async (g, i) => { inserted.push(`${i.contentLanguage}:${i.offerId}`); }, remove: async (g, n) => { removed.push(n); } }));
+  assert.equal(r.status, 'succeeded');
+  assert.deepEqual(inserted.sort(), ['fr:11', 'nl:11']);
+  assert.deepEqual(removed, ['fr~BE~old']);
+  assert.deepEqual(tables.merchant_feed_items.map(i => i.offer_id).sort(), ['11', 'fr~11']);
+  const again = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db, client: shop([product()]), google: gfr, insert: async () => { throw new Error('should not send'); }, remove: async () => { throw new Error('should not remove'); } }));
+  assert.equal(again.counts.unchanged, 2);
+  // Without a French data source only Dutch offers are built (the French ones stay until the source exists).
+  const nlOnly = plain(await run.runMerchantFeed({ trigger: 'manual', actor: 't' }, { db: fakeDb({ mode: 'live', data_source: google.dataSource, test_products: [], max_changes: 100 }).db, client: shop([product()]), google, insert: async (g, i) => { if (i.contentLanguage !== 'nl') throw new Error('fr zonder bron'); }, remove: async () => {} }));
+  assert.equal(nlOnly.counts.offers, 1);
 });
