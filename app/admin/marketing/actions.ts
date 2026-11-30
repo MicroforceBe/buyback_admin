@@ -56,6 +56,29 @@ export async function createFeedDataSourceAction() {
   redirect(target);
 }
 
+// The French offers need their own data source (Merchant API: one content language per data source). Admin step.
+export async function createFrenchFeedDataSourceAction() {
+  await requireAccess('erp', 'write', true);
+  let target: string;
+  try {
+    const { sa, merchant } = googleSettings();
+    if (!sa || !merchant) throw new Error('Serviceaccount of MERCHANT_CENTER_ID ontbreekt.');
+    const { data: current, error: readError } = await supabaseAdmin.from('merchant_feed_settings').select('*').eq('id', true).maybeSingle();
+    if (readError || !current) throw new Error('Feed-instellingen konden niet worden geladen.');
+    if (!('data_source_fr' in current)) throw new Error('De kolom data_source_fr ontbreekt nog in de database (SQL merchant-feed-fr.sql).');
+    if (!current.data_source) throw new Error('Maak eerst de Nederlandse gegevensbron aan.');
+    if (current.data_source_fr) throw new Error('Er is al een Franse gegevensbron ingesteld.');
+    const name = await createFeedDataSource(sa, merchant, { displayName: 'buyback-admin (eigen feed, Frans)', contentLanguage: 'fr', feedLabel: FEED_LABEL, countries: [COUNTRY] });
+    const { error } = await supabaseAdmin.from('merchant_feed_settings').update({ data_source_fr: name, updated_at: new Date().toISOString(), updated_by: 'beheerder' }).eq('id', true);
+    if (error) throw new Error(`Franse gegevensbron ${name} is aangemaakt maar kon niet worden bewaard. Meld dit, zodat ze wordt ingevuld en er geen tweede komt.`);
+    target = back({ ok: `Franse gegevensbron aangemaakt in Merchant Center: ${name}. De volgende run stuurt de Franse aanbiedingen.` });
+  } catch (error) {
+    target = back({ error: (error instanceof Error ? error.message : 'Aanmaken mislukt.').slice(0, 300) });
+  }
+  revalidatePath(PATH);
+  redirect(target);
+}
+
 export async function saveFeedSettingsAction(form: FormData) {
   const user = await requireAccess('erp', 'write', true);
   let target: string;

@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { createShopifyClient, shopifyConfig, type ShopifyClient } from '@/lib/shopify/client';
 import { deleteLocalInventory, deleteProductInput, googleSettings, insertLocalInventory, insertProductInput } from '@/lib/marketing/google';
 import type { ServiceAccount } from '@/lib/marketing/googleData';
-import { CONTENT_LANGUAGE, FEED_LABEL, FEED_MORE_LEVELS, FEED_MORE_VARIANTS, FEED_PRODUCTS, FEED_PRODUCTS_BY_ID, gtinsByModel, PICKUP_LOCATIONS, pickupLocations, planFeed, productOffers, type FeedLevel, type FeedOffer, type FeedProduct, type FeedVariant, type LocalInventory, type LocalUpdate, type SentRow, type Skip, type StoreCodes } from '@/lib/marketing/merchantFeed';
+import { FEED_LANGUAGES, FEED_MORE_LEVELS, googleName, ledgerKey, FEED_MORE_VARIANTS, FEED_PRODUCTS, FEED_PRODUCTS_BY_ID, gtinsByModel, PICKUP_LOCATIONS, pickupLocations, planFeed, productOffers, type FeedLanguage, type FeedLevel, type FeedOffer, type FeedProduct, type FeedVariant, type LocalInventory, type LocalUpdate, type SentRow, type Skip, type StoreCodes } from '@/lib/marketing/merchantFeed';
 
 export type FeedMode = 'off' | 'test' | 'live';
 export type FeedResult =
@@ -20,7 +20,8 @@ const KEEP_RUNS_DAYS = 30;
 export const MAX_WRITES_PER_RUN = 400;
 const CONCURRENCY = 5;
 
-type Google = { sa: ServiceAccount; account: string; dataSource: string };
+/** dataSourceFr: the second data source for the French offers (Merchant API: one content language per data source). */
+type Google = { sa: ServiceAccount; account: string; dataSource: string; dataSourceFr?: string };
 type Deps = {
   db?: SupabaseClient;
   client?: ShopifyClient | null;
@@ -29,6 +30,8 @@ type Deps = {
   remove?: (g: Google, productInput: string) => Promise<void>;
   insertLocal?: (g: Google, productInput: string, inventory: LocalInventory) => Promise<void>;
   removeLocal?: (g: Google, productInput: string, storeCode: string) => Promise<void>;
+  /** Feed languages (default: Dutch, plus French once the French data source exists). */
+  languages?: readonly FeedLanguage[];
 };
 
 /** Completes the variant list of a product with more than one page of variants. */
@@ -97,7 +100,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : 'onbekende f
 /** Runs the feed once. Safe from cron and the admin page: a second concurrent run is refused by the database. */
 export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor: string }, deps: Deps = {}): Promise<FeedResult> {
   const db = deps.db ?? supabaseAdmin;
-  const { data: settings, error: settingsError } = await db.from('merchant_feed_settings').select('mode,data_source,test_products,max_changes,store_codes').eq('id', true).maybeSingle();
+  const { data: settings, error: settingsError } = await db.from('merchant_feed_settings').select('*').eq('id', true).maybeSingle();
   if (settingsError || !settings) throw new Error('Feed-instellingen konden niet worden geladen.');
   const mode = settings.mode as FeedMode;
   if (mode === 'off') return { status: 'skipped', reason: 'off' };
@@ -105,11 +108,21 @@ export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor
   const client = deps.client !== undefined ? deps.client : (() => { const cfg = shopifyConfig(); return cfg ? createShopifyClient(cfg) : null; })();
   const google = deps.google !== undefined ? deps.google : (() => {
     const { sa, merchant } = googleSettings();
-    return sa && merchant && settings.data_source ? { sa, account: merchant, dataSource: settings.data_source as string } : null;
+    return sa && merchant && settings.data_source ? { sa, account: merchant, dataSource: settings.data_source as string, ...(settings.data_source_fr ? { dataSourceFr: settings.data_source_fr as string } : {}) } : null;
   })();
   if (!client || !google) return { status: 'skipped', reason: 'not_configured' };
-  const insert = deps.insert ?? ((g: Google, body: unknown) => insertProductInput(g.sa, g.account, g.dataSource, body));
-  const remove = deps.remove ?? ((g: Google, name: string) => deleteProductInput(g.sa, g.account, g.dataSource, name));
+  // French offers go to the French data source; a French row without one (data source removed) is left alone.
+  const sourceFor = (g: Google, lang: string) => lang === 'fr' ? g.dataSourceFr : g.dataSource;
+  const insert = deps.insert ?? ((g: Google, body: unknown) => {
+    const ds = sourceFor(g, (body as { contentLanguage?: string }).contentLanguage ?? 'nl');
+    if (!ds) throw new Error('Geen Franse gegevensbron ingesteld.');
+    return insertProductInput(g.sa, g.account, ds, body);
+  });
+  const remove = deps.remove ?? ((g: Google, name: string) => {
+    const ds = sourceFor(g, name.slice(0, 2));
+    if (!ds) throw new Error('Geen Franse gegevensbron ingesteld.');
+    return deleteProductInput(g.sa, g.account, ds, name);
+  });
   const insertLocal = deps.insertLocal ?? ((g: Google, name: string, inv: LocalInventory) => insertLocalInventory(g.sa, g.account, name, inv));
   const removeLocal = deps.removeLocal ?? ((g: Google, name: string, code: string) => deleteLocalInventory(g.sa, g.account, name, code));
   const storeCodes = (settings.store_codes ?? {}) as StoreCodes;
@@ -146,7 +159,7 @@ export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor
     const offers: FeedOffer[] = [];
     const skipped: Skip[] = [];
     for (const p of products) {
-      const r = productOffers(p, { test, storeCodes, gtins, pickup });
+      const r = productOffers(p, { test, storeCodes, gtins, pickup, languages: deps.languages ?? (google.dataSourceFr ? FEED_LANGUAGES : ['nl']) });
       offers.push(...r.offers);
       if (r.skip) skipped.push(r.skip);
     }
@@ -179,7 +192,7 @@ export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor
     let sent = 0, removed = 0;
     await inBatches(deletes, async offerId => {
       try {
-        await remove(google, `${CONTENT_LANGUAGE}~${FEED_LABEL}~${offerId}`);
+        await remove(google, googleName(offerId));
         const { error } = await db.from('merchant_feed_items').delete().eq('offer_id', offerId);
         if (error) throw new Error('logboek niet bijgewerkt');
         removed++;
@@ -188,10 +201,10 @@ export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor
     await inBatches(upserts, async o => {
       try {
         await insert(google, o.input);
-        const { error } = await db.from('merchant_feed_items').upsert({ offer_id: o.input.offerId, product_id: o.productId, hash: o.hash, test, sent_at: new Date().toISOString() });
+        const { error } = await db.from('merchant_feed_items').upsert({ offer_id: ledgerKey(o), product_id: o.productId, hash: o.hash, test, sent_at: new Date().toISOString() });
         if (error) throw new Error('logboek niet bijgewerkt');
         sent++;
-      } catch (e) { failed.push({ offerId: o.input.offerId, reason: errorText(e) }); }
+      } catch (e) { failed.push({ offerId: ledgerKey(o), reason: errorText(e) }); }
     });
     // Stock per store, for offers Google already had before this run: stores that lost their code are
     // removed first, then every store with a code is (re)sent. Within the budget; the rest stays pending
@@ -207,9 +220,9 @@ export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor
     const previousStores = new Map(sentRows.map(r => [r.offer_id, r.local_stores ?? []]));
     await inBatches(localUpdates, async ({ offer: o, removeStores }) => {
       // Stores Google has stock for, kept up to date write by write, so a partial failure is still known.
-      const published = new Set(previousStores.get(o.input.offerId) ?? []);
+      const published = new Set(previousStores.get(ledgerKey(o)) ?? []);
       try {
-        const name = `${CONTENT_LANGUAGE}~${FEED_LABEL}~${o.input.offerId}`;
+        const name = googleName(ledgerKey(o));
         for (const code of removeStores) { await removeLocal(google, name, code); published.delete(code); }
         // Every store is tried, also when another store fails (e.g. a store code Google does not know yet).
         const storeErrors: string[] = [];
@@ -218,15 +231,15 @@ export async function runMerchantFeed(input: { trigger: 'cron' | 'manual'; actor
           catch (e) { storeErrors.push(`${inv.storeCode}: ${errorText(e)}`); }
         }
         if (storeErrors.length) throw new Error(storeErrors.join('; '));
-        const { error } = await db.from('merchant_feed_items').update({ local_hash: o.localHash || null, local_stores: o.local.map(l => l.storeCode), local_sent_at: new Date().toISOString() }).eq('offer_id', o.input.offerId);
+        const { error } = await db.from('merchant_feed_items').update({ local_hash: o.localHash || null, local_stores: o.local.map(l => l.storeCode), local_sent_at: new Date().toISOString() }).eq('offer_id', ledgerKey(o));
         if (error) throw new Error('logboek niet bijgewerkt');
         localSent++;
       } catch (e) {
-        failed.push({ offerId: o.input.offerId, reason: `winkelvoorraad: ${errorText(e)}` });
+        failed.push({ offerId: ledgerKey(o), reason: `winkelvoorraad: ${errorText(e)}` });
         // Pending: retried next run; the stores already written are remembered,
         // so a store that loses its code later is still removed at Google.
         // The hash is cleared, so the next run always repairs Google's (now partly updated) stock.
-        await db.from('merchant_feed_items').update({ local_stores: [...published].sort(), local_hash: null }).eq('offer_id', o.input.offerId);
+        await db.from('merchant_feed_items').update({ local_stores: [...published].sort(), local_hash: null }).eq('offer_id', ledgerKey(o));
       }
     });
     Object.assign(counts, { sent, refreshed: refreshes.length, removed, localSent, localRemaining: plan.local.length - localUpdates.length, failed: failed.length, remaining: plan.upserts.length - changed.length + plan.refreshes.length - refreshes.length + plan.deletes.length - deletes.length, ...(failed.length ? { errors: failed.slice(0, 20) } : {}) });
