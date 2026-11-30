@@ -539,15 +539,15 @@ test('saving or withdrawing a GTIN also removes rows stored under an older spell
 
 test('shopping title: readable Dutch title for phones and tablets, shop title for the rest', async () => {
   const f = await feed();
-  assert.equal(f.feedTitle('iPhone 14 256GB Midnight Refurbished 4* M', 'Smartphone', '4'), 'Refurbished iPhone 14 256 GB Middernacht – Zeer goed');
-  assert.equal(f.feedTitle('iPhone 16 Pro 256GB Desert Titanium Refurbished 5* M', 'Smartphone', '5'), 'Refurbished iPhone 16 Pro 256 GB Woestijntitanium – Als nieuw');
-  assert.equal(f.feedTitle('Galaxy S24 128GB Onyx Black Refurbished 3*', 'Smartphone', '3'), 'Refurbished Samsung Galaxy S24 128 GB Onyx zwart – Goed');
-  assert.equal(f.feedTitle('iPad Mini 6 64GB Wifi 5G Space Grey 4* M', 'Tablet', '4'), 'Refurbished iPad Mini 6 64 GB Wi-Fi + Cellular Spacegrijs – Zeer goed');
-  assert.equal(f.feedTitle('iPad 2021 64GB Wifi Silver 5*', 'Tablet', '5'), 'Refurbished iPad 2021 64 GB Wi-Fi Zilver – Als nieuw');
-  assert.equal(f.feedTitle('iPhone 16 128GB Ultramarine Refurbished 5*', 'Smartphone', '5'), 'Refurbished iPhone 16 128 GB Ultramarine – Als nieuw'); // no Dutch name known: the colour keeps its name
-  assert.equal(f.feedTitle('iPhone 12 64GB Refurbished 5*', 'Smartphone', '5'), 'Refurbished iPhone 12 64 GB – Als nieuw'); // no colour in the title: left out, never guessed
+  assert.equal(f.feedTitle('iPhone 14 256GB Midnight Refurbished 4* M', 'Smartphone', '4'), 'iPhone 14 256 GB Middernacht – Zeer goed');
+  assert.equal(f.feedTitle('iPhone 16 Pro 256GB Desert Titanium Refurbished 5* M', 'Smartphone', '5'), 'iPhone 16 Pro 256 GB Woestijntitanium – Als nieuw');
+  assert.equal(f.feedTitle('Galaxy S24 128GB Onyx Black Refurbished 3*', 'Smartphone', '3'), 'Samsung Galaxy S24 128 GB Onyx zwart – Goed');
+  assert.equal(f.feedTitle('iPad Mini 6 64GB Wifi 5G Space Grey 4* M', 'Tablet', '4'), 'iPad Mini 6 64 GB Wi-Fi + Cellular Spacegrijs – Zeer goed');
+  assert.equal(f.feedTitle('iPad 2021 64GB Wifi Silver 5*', 'Tablet', '5'), 'iPad 2021 64 GB Wi-Fi Zilver – Als nieuw');
+  assert.equal(f.feedTitle('iPhone 16 128GB Ultramarine Refurbished 5*', 'Smartphone', '5'), 'iPhone 16 128 GB Ultramarine – Als nieuw'); // no Dutch name known: the colour keeps its name
+  assert.equal(f.feedTitle('iPhone 12 64GB Refurbished 5*', 'Smartphone', '5'), 'iPhone 12 64 GB – Als nieuw'); // no colour in the title: left out, never guessed
   assert.equal(f.feedTitle('MacBook Air 13 M1 8GB 256SSD Gold 5*', 'Laptop', '5'), null);
   assert.equal(f.feedTitle('iPhone 15 128GB Black Nieuw in Box', 'Smartphone', null), null);
   const a = plain(f.productOffers(product(), { test: false })).offers[0].input.productAttributes;
-  assert.equal(a.title, 'Refurbished iPhone 13 128 GB Middernacht – Als nieuw');
+  assert.equal(a.title, 'iPhone 13 128 GB Middernacht – Als nieuw');
 });

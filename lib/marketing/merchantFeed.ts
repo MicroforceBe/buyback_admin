@@ -234,7 +234,7 @@ const GRADE_NL: Record<string, string> = { '5': 'Als nieuw', '4': 'Zeer goed', '
 
 /**
  * Shopping title a shopper understands (Olivier, 30/11: "iPhone 14 256GB Midnight Refurbished 4* M" says nothing):
- * "Refurbished iPhone 14 256 GB Middernacht – Zeer goed". Only phones and tablets whose ERP title has a clear model,
+ * "iPhone 14 256 GB Middernacht – Zeer goed" (no "Refurbished": Google already shows the condition, Olivier 30/11). Only phones and tablets whose ERP title has a clear model,
  * storage and grade; anything else keeps the shop title. Colour from the title, so it is never guessed.
  */
 export function feedTitle(title: string, kind: string, stars: string | null): string | null {
@@ -250,7 +250,7 @@ export function feedTitle(title: string, kind: string, stars: string | null): st
   const color = colorOf(rest);
   const colorNl = color ? (COLOR_NL[color] ?? color) : (/\bSG\b/.test(rest) ? 'Spacegrijs' : '');
   const cellular = kind === 'Tablet' && /\b(5G|4G|LTE|cellular)\b/i.test(rest) ? 'Wi-Fi + Cellular' : kind === 'Tablet' && /\bwi-?fi\b/i.test(rest) ? 'Wi-Fi' : '';
-  const parts = [`Refurbished ${model} ${m[2]} ${m[3].toUpperCase()}`, cellular, colorNl].filter(Boolean).join(' ');
+  const parts = [`${model} ${m[2]} ${m[3].toUpperCase()}`, cellular, colorNl].filter(Boolean).join(' ');
   return `${parts} – ${grade}`.slice(0, 150);
 }
 
