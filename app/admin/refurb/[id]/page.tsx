@@ -462,6 +462,8 @@ export default async function RefurbReceptionDetailPage({
     name: string;
     total: number;
     perStatus: { [status: string]: number };
+    batNew: number;
+    batMeasured: number;
   };
 
   const modelStatsMap = new Map<string, ModelStat>();
@@ -472,6 +474,8 @@ export default async function RefurbReceptionDetailPage({
       name: m.name,
       total: 0,
       perStatus: {},
+      batNew: 0,
+      batMeasured: 0,
     });
   }
 
@@ -482,15 +486,21 @@ export default async function RefurbReceptionDetailPage({
     if (matchedModel) {
       const statusKey = (it.refurb_status || "onbekend").trim() || "onbekend";
       const existing = modelStatsMap.get(matchedModel.id);
+      const measured = it.battery_percentage !== null && it.battery_percentage !== undefined ? 1 : 0;
+      const isNew = measured && Number(it.battery_percentage) >= 100 ? 1 : 0;
       if (existing) {
         existing.total += 1;
         existing.perStatus[statusKey] = (existing.perStatus[statusKey] ?? 0) + 1;
+        existing.batMeasured += measured;
+        existing.batNew += isNew;
       } else {
         modelStatsMap.set(matchedModel.id, {
           modelId: matchedModel.id,
           name: matchedModel.name,
           total: 1,
           perStatus: { [statusKey]: 1 },
+          batMeasured: measured,
+          batNew: isNew,
         });
       }
     } else {
@@ -501,6 +511,18 @@ export default async function RefurbReceptionDetailPage({
   const modelStats = Array.from(modelStatsMap.values())
     .filter((m) => m.total > 0)
     .sort((a, b) => b.total - a.total);
+
+  // -------- Nieuwe batterij (voorlopig: batterijpercentage 100 = nieuwe batterij) --------
+  const batMeasuredTotal = items.filter((it) => it.battery_percentage !== null && it.battery_percentage !== undefined).length;
+  const batNewTotal = items.filter((it) => it.battery_percentage !== null && it.battery_percentage !== undefined && Number(it.battery_percentage) >= 100).length;
+  const batNotMeasured = items.length - batMeasuredTotal;
+  const batPct = batMeasuredTotal > 0 ? Math.round((batNewTotal / batMeasuredTotal) * 100) : 0;
+  const batNewColor = "#16a34a";
+  const batOtherColor = "#cbd5e1";
+  const batDonutStyle: Record<string, string> = batMeasuredTotal > 0
+    ? { background: `conic-gradient(${batNewColor} 0 ${(batNewTotal / batMeasuredTotal) * 360}deg, ${batOtherColor} 0 360deg)` }
+    : { background: "#f1f5f9" };
+  const batModelStats = modelStats.filter((m) => m.batMeasured > 0);
 
   // ✅ Je had dit bewust hardcoded gezet om cookie issues te vermijden.
   // Server actions blijven sowieso admin valideren.
@@ -645,6 +667,75 @@ export default async function RefurbReceptionDetailPage({
                 <span className="tabular-nums">{unknownCount}</span>
               </div>
             )}
+          </div>
+        )}
+      </div>
+    </div>
+
+    {/* Nieuwe batterij */}
+    <div className="mt-4 border-t pt-4 grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start">
+      <div>
+        <div className="text-[11px] font-medium text-slate-500 uppercase mb-2">
+          Afgewerkt met nieuwe batterij
+        </div>
+        <div className="flex items-start gap-4">
+          <div
+            className="shrink-0 w-20 h-20 min-w-[80px] min-h-[80px] aspect-square rounded-full border border-slate-200 flex items-center justify-center"
+            style={batDonutStyle}
+            role="img"
+            aria-label={`${batPct}% met nieuwe batterij`}
+          >
+            <div className="w-12 h-12 aspect-square rounded-full bg-slate-50 flex items-center justify-center text-[12px] font-semibold text-slate-700 tabular-nums">
+              {batMeasuredTotal > 0 ? `${batPct}%` : "–"}
+            </div>
+          </div>
+          <div className="space-y-2 text-[11px] w-full">
+            <div className="grid grid-cols-[14px_minmax(0,1fr)_auto] gap-2 items-center">
+              <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: batNewColor }} />
+              <span>Nieuwe batterij (100%)</span>
+              <span className="tabular-nums text-right text-slate-700">{batNewTotal} ({batPct}%)</span>
+            </div>
+            <div className="grid grid-cols-[14px_minmax(0,1fr)_auto] gap-2 items-center">
+              <span className="inline-block w-2 h-2 rounded-full" style={{ backgroundColor: batOtherColor }} />
+              <span>Originele batterij (&lt; 100%)</span>
+              <span className="tabular-nums text-right text-slate-700">{batMeasuredTotal - batNewTotal} ({batMeasuredTotal > 0 ? 100 - batPct : 0}%)</span>
+            </div>
+            {batNotMeasured > 0 && (
+              <div className="text-slate-500">Nog zonder batterijpercentage: {batNotMeasured} (niet meegeteld)</div>
+            )}
+            <div className="text-[10px] text-slate-400">Voorlopig telt batterij 100% als nieuwe batterij.</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[11px] font-medium text-slate-500 uppercase mb-2">
+          Nieuwe batterij per model
+        </div>
+        {batModelStats.length === 0 ? (
+          <div className="text-[11px] text-slate-500">Nog geen batterijpercentages ingevuld.</div>
+        ) : (
+          <div className="space-y-2">
+            {batModelStats.map((m) => {
+              const pct = Math.round((m.batNew / m.batMeasured) * 100);
+              return (
+                <div key={m.modelId} className="flex items-center gap-2">
+                  <span className="truncate text-right w-32 shrink-0">{m.name}</span>
+                  <div className="flex-1 h-3 rounded-full overflow-hidden flex" style={{ backgroundColor: batOtherColor }}>
+                    {m.batNew > 0 && (
+                      <div
+                        className="h-full flex items-center justify-center text-[9px] text-white"
+                        style={{ width: `${(m.batNew / m.batMeasured) * 100}%`, backgroundColor: batNewColor }}
+                        title={`Nieuwe batterij: ${m.batNew} van ${m.batMeasured}`}
+                      >
+                        {m.batNew}
+                      </div>
+                    )}
+                  </div>
+                  <span className="tabular-nums text-slate-700 w-20 text-right">{pct}% ({m.batNew}/{m.batMeasured})</span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
