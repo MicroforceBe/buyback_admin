@@ -61,3 +61,16 @@ test('analytics loader retrieves all pages with minimal columns and rejects inco
 });
 
 
+
+test('battery analysis counts 100% as new battery per model and supplier and follows the supplier filter',async()=>{
+ const h=await helper();
+ const input={...empty(),receptions:[reception('r1','s1','PCS'),reception('r2','s2','Other','2026-11-01')],suppliers:[{id:'s1',name:'PCS'},{id:'s2',name:'Other'}],models:[{id:'m1',name:'iPhone',search_keywords:'iphone'},{id:'m2',name:'iPad',search_keywords:'ipad'}],
+  items:[{...item('a','r1','Booked','APPLE IPHONE 13'),battery_percentage:100},{...item('b','r1','Booked','APPLE IPHONE 13'),battery_percentage:88},{...item('c','r1','Booked','APPLE IPAD 9'),battery_percentage:79},{...item('d','r1','Booked','APPLE IPAD 9'),battery_percentage:null},{...item('e','r2','Booked','APPLE IPHONE 14'),battery_percentage:100}]};
+ const d=h.buildRefurbAnalytics(input,filters);
+ assert.equal(d.battery.total.total,5);assert.equal(d.battery.total.measured,4);assert.equal(d.battery.total.newCount,2);assert.equal(d.battery.total.newPercent,50);
+ assert.equal(d.battery.total.avgOriginal,83.5);assert.equal(d.battery.total.under85,1);assert.equal(d.battery.total.buckets.new,2);assert.equal(d.battery.total.buckets['85'],1);assert.equal(d.battery.total.buckets.low,1);
+ const iphone=d.battery.byModel.find(r=>r.name==='iPhone');assert.equal(iphone.measured,3);assert.equal(iphone.newCount,2);
+ const ipad=d.battery.byModel.find(r=>r.name==='iPad');assert.equal(ipad.measured,1);assert.equal(ipad.total,2);
+ assert.deepEqual(d.battery.bySupplier.map(r=>[r.name,r.measured,r.newCount]),[['PCS',3,1],['Other',1,1]]);
+ const only=h.buildRefurbAnalytics(input,{...filters,supplier:'id:s2'});assert.equal(only.battery.total.measured,1);assert.equal(only.battery.bySupplier.length,1);
+});

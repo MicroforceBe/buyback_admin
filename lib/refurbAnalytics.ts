@@ -1,6 +1,6 @@
 import type {ResolutionItem,RmaFollowup} from './supplierRmaResolution';
 export type AnalyticsReception = { id: string; reception_number?: string | null; supplier: string | null; supplier_id: string | null; reception_date: string | null };
-export type AnalyticsItem = { id: string; reception_id: string; refurb_status: string | null; work_status?:string; work_label?:string; description: string | null; price_cents: number | null; compensation_cents: number | null; rma_registered?: boolean };
+export type AnalyticsItem = { id: string; reception_id: string; refurb_status: string | null; work_status?:string; work_label?:string; description: string | null; price_cents: number | null; compensation_cents: number | null; rma_registered?: boolean; battery_percentage?: number | null };
 export type AnalyticsModel = { id: string; name: string; search_keywords: string | null };
 export type AnalyticsStatus = { id: string; value: string; label: string | null };
 export type AnalyticsTransition = { from_status_id: string; to_status_id: string };
@@ -114,7 +114,41 @@ export function buildRefurbAnalytics(input: AnalyticsInput, filters: AnalyticsFi
     for (const row of openRows) counts.set(row[field], (counts.get(row[field]) ?? 0) + row.count);
     return Array.from(counts, ([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'nl'));
   };
-  return { selectedItemIds:input.items.filter(row=>receptionById.has(row.reception_id)).map(row=>row.id), availableSuppliers, supplierRows, totals, rmaPercent: totals.purchased ? totals.rma / totals.purchased * 100 : 0, repairedRows, rmaByStatus: Array.from(rmaStatusGroups.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'nl')), openRows, openSuppliers, openTotals, pendingRmaSuppliers, pendingRmaTotals, pendingRmaRows, byModel: summarize('model'), bySupplier: summarize('supplier'), byStatus: summarize('status') };
+  // -------- Batterijanalyse (voorlopig: 100% = nieuwe batterij) --------
+  const BATTERY_BUCKETS = [
+    { key: 'new', label: 'Nieuw (100%)', min: 100, max: 100 },
+    { key: '95', label: '95–99%', min: 95, max: 99 },
+    { key: '90', label: '90–94%', min: 90, max: 94 },
+    { key: '85', label: '85–89%', min: 85, max: 89 },
+    { key: '80', label: '80–84%', min: 80, max: 84 },
+    { key: 'low', label: 'Onder 80%', min: 0, max: 79 },
+  ] as const;
+  type BatteryRow = { key: string; name: string; total: number; measured: number; newCount: number; origSum: number; origCount: number; buckets: Record<string, number> };
+  const emptyBattery = (key: string, name: string): BatteryRow => ({ key, name, total: 0, measured: 0, newCount: 0, origSum: 0, origCount: 0, buckets: Object.fromEntries(BATTERY_BUCKETS.map(b => [b.key, 0])) });
+  const batteryAll = emptyBattery('all', 'Totaal');
+  const batteryByModel = new Map<string, BatteryRow>(), batteryBySupplier = new Map<string, BatteryRow>();
+  const addBattery = (row: BatteryRow, pct: number | null) => {
+    row.total++;
+    if (pct === null) return;
+    row.measured++;
+    if (pct >= 100) row.newCount++; else { row.origSum += pct; row.origCount++; }
+    const bucket = BATTERY_BUCKETS.find(b => pct >= b.min && pct <= b.max) ?? BATTERY_BUCKETS[BATTERY_BUCKETS.length - 1];
+    row.buckets[bucket.key]++;
+  };
+  for (const item of input.items) {
+    const reception = receptionById.get(item.reception_id);
+    if (!reception) continue;
+    const raw = item.battery_percentage;
+    const pct = raw === null || raw === undefined || !Number.isFinite(Number(raw)) ? null : Math.max(0, Math.min(100, Number(raw)));
+    const model = modelFor(item.description), supplier = vendor(reception);
+    if (!batteryByModel.has(model)) batteryByModel.set(model, emptyBattery(model, model));
+    if (!batteryBySupplier.has(supplier.key)) batteryBySupplier.set(supplier.key, emptyBattery(supplier.key, supplier.name));
+    addBattery(batteryAll, pct); addBattery(batteryByModel.get(model)!, pct); addBattery(batteryBySupplier.get(supplier.key)!, pct);
+  }
+  const finishBattery = (row: BatteryRow) => ({ ...row, newPercent: row.measured ? row.newCount / row.measured * 100 : 0, avgOriginal: row.origCount ? row.origSum / row.origCount : null, under85: (row.buckets['80'] ?? 0) + (row.buckets['low'] ?? 0) });
+  const sortBattery = (rows: Iterable<BatteryRow>) => Array.from(rows).filter(r => r.measured > 0).map(finishBattery).sort((a, b) => b.measured - a.measured || a.name.localeCompare(b.name, 'nl'));
+  const battery = { buckets: BATTERY_BUCKETS.map(b => ({ key: b.key, label: b.label })), total: finishBattery(batteryAll), byModel: sortBattery(batteryByModel.values()), bySupplier: sortBattery(batteryBySupplier.values()) };
+  return { selectedItemIds:input.items.filter(row=>receptionById.has(row.reception_id)).map(row=>row.id), availableSuppliers, supplierRows, totals, rmaPercent: totals.purchased ? totals.rma / totals.purchased * 100 : 0, repairedRows, rmaByStatus: Array.from(rmaStatusGroups.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'nl')), openRows, openSuppliers, openTotals, pendingRmaSuppliers, pendingRmaTotals, pendingRmaRows, byModel: summarize('model'), bySupplier: summarize('supplier'), byStatus: summarize('status'), battery };
 }
 
 
