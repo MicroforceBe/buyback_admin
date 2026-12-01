@@ -316,6 +316,8 @@ export default async function RefurbReceptionDetailPage({
 
   const user = await getCurrentAdminUser();
   const canUseAdminStatuses = Boolean(user && user.role === "admin");
+  // Aankoopprijzen: voorlopig alleen admins (later ook een financieel recht).
+  const canSeePrices = canUseAdminStatuses;
 
   const [itemsRaw, statusOptions, locationOptions, models, statusTransitions] = await Promise.all([
     getReceptionItems(reception.id),
@@ -533,7 +535,7 @@ export default async function RefurbReceptionDetailPage({
       <header className="reception-compact-header"><div><h1>Receptie {reception.reception_number}</h1><p>{supplierName} <span aria-hidden="true">·</span> {<LocalDate value={reception.reception_date}/>} <span aria-hidden="true">·</span> {totalItems} artikelen</p></div><div className="reception-header-actions"><a href="#reception-items" className="bb-btn">Naar artikelen ↓</a><a href="/admin/refurb" className="bb-btn">← Alle recepties</a></div></header>
       {query?.meta&&<p role={query.meta==='saved'?'status':'alert'}>{query.meta==='saved'?'Receptiegegevens opgeslagen.':query.meta==='conflict'?'Deze receptie is intussen gewijzigd. Vernieuw de pagina en probeer opnieuw.':'Niet opgeslagen. Controleer het factuurnummer en het gehele aantal RMA-dagen (0–36500).'}</p>}
 
-      <details className="reception-panel" open={Boolean(query?.meta)}><summary className="reception-panel-heading"><span><strong>Receptiegegevens</strong><small>Facturatie en RMA-afspraken</small></span><span className="reception-chevron" aria-hidden="true">›</span></summary><div className="reception-panel-body">      <div className="rma-stats">{[{name:'Artikelen',value:String(totalItems),note:'Toestellen in deze receptie'},{name:'Aankoopwaarde',value:moneyEUR(totalValueAllCents),note:'Totale waarde van de artikelen'},{name:'RMA-termijn',value:receptionRmaDays(reception.rma_expiry_days,reception.reception_date,reception.rma_expiry_date)+' dagen',note:'Vastgelegd voor deze receptie'},{name:'RMA vervaldatum',value:reception.rma_expiry_date?<LocalDate value={reception.rma_expiry_date}/>:'Nog niet ingesteld',note:'Vanaf de receptiedatum'}].map(row=><div key={row.name} className="rma-stat"><div className="rma-stat-title">{row.name}</div><div className="rma-stat-value">{row.value}</div><small>{row.note}</small></div>)}</div><p>Facturatie en RMA-afspraken van deze levering.</p><dl className="reception-key-values">
+      <details className="reception-panel" open={Boolean(query?.meta)}><summary className="reception-panel-heading"><span><strong>Receptiegegevens</strong><small>Facturatie en RMA-afspraken</small></span><span className="reception-chevron" aria-hidden="true">›</span></summary><div className="reception-panel-body">      <div className="rma-stats">{[{name:'Artikelen',value:String(totalItems),note:'Toestellen in deze receptie'},...(canSeePrices?[{name:'Aankoopwaarde',value:moneyEUR(totalValueAllCents),note:'Totale waarde van de artikelen'}]:[]),{name:'RMA-termijn',value:receptionRmaDays(reception.rma_expiry_days,reception.reception_date,reception.rma_expiry_date)+' dagen',note:'Vastgelegd voor deze receptie'},{name:'RMA vervaldatum',value:reception.rma_expiry_date?<LocalDate value={reception.rma_expiry_date}/>:'Nog niet ingesteld',note:'Vanaf de receptiedatum'}].map(row=><div key={row.name} className="rma-stat"><div className="rma-stat-title">{row.name}</div><div className="rma-stat-value">{row.value}</div><small>{row.note}</small></div>)}</div><p>Facturatie en RMA-afspraken van deze levering.</p><dl className="reception-key-values">
         <div><dt>Receptie nr</dt><dd>{reception.reception_number}</dd></div><div><dt>Receptiedatum</dt><dd>{<LocalDate value={reception.reception_date}/>}</dd></div><div><dt>Leverancier</dt><dd>{supplierName}{supplierVat&&<small className="block">{supplierVat}</small>}{supplierEmail&&<a className="block text-xs" href={'mailto:'+supplierEmail}>{supplierEmail}</a>}</dd></div><div><dt>BTW regeling</dt><dd>{vatLabel}</dd></div><div><dt>Factuurnummer leverancier</dt><dd>{reception.supplier_invoice_nr}</dd></div>
       </dl><form action={updateReceptionMetadata} className="reception-meta-form"><input type="hidden" name="reception_id" value={reception.id}/><input type="hidden" name="updated_at" value={reception.updated_at}/>
         <label>Intern factuurnr<input name="internal_invoice_nr" defaultValue={reception.internal_invoice_nr||''} maxLength={250} disabled={!permits(user,'refurb','write')} className="bb-input" placeholder="Intern factuurnummer"/></label>
@@ -570,9 +572,10 @@ export default async function RefurbReceptionDetailPage({
                 Totaal:{" "}
                 <span className="font-semibold text-slate-700">{totalItems} toestellen</span>
               </div>
-              <div className="text-right tabular-nums text-slate-600">{moneyEUR(totalValueAllCents)}</div>
+              <div className="text-right tabular-nums text-slate-600">{canSeePrices ? moneyEUR(totalValueAllCents) : null}</div>
             </div>
 
+{canSeePrices && (<>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
               <div className="text-slate-500">
                 Niet afgewerkt:{" "}
@@ -587,19 +590,20 @@ export default async function RefurbReceptionDetailPage({
               </div>
               <div />
             </div>
+            </>)}
 
             <div className="pt-1 border-t" />
 
             {/* header row */}
-            <div className="grid grid-cols-[14px_minmax(0,1fr)_auto_auto] gap-2 text-[10px] uppercase text-slate-400">
+            <div className={`grid ${canSeePrices ? "grid-cols-[14px_minmax(0,1fr)_auto_auto]" : "grid-cols-[14px_minmax(0,1fr)_auto]"} gap-2 text-[10px] uppercase text-slate-400`}>
               <div />
               <div>Status</div>
               <div className="text-right">Aantal</div>
-              <div className="text-right">Waarde</div>
+              {canSeePrices && <div className="text-right">Waarde</div>}
             </div>
 
             {statusStats.map((s) => (
-              <div key={s.status} className="grid grid-cols-[14px_minmax(0,1fr)_auto_auto] gap-2 items-center">
+              <div key={s.status} className={`grid ${canSeePrices ? "grid-cols-[14px_minmax(0,1fr)_auto_auto]" : "grid-cols-[14px_minmax(0,1fr)_auto]"} gap-2 items-center`}>
                 <span
                   className="inline-block w-2 h-2 rounded-full"
                   style={{ backgroundColor: s.color }}
@@ -610,9 +614,11 @@ export default async function RefurbReceptionDetailPage({
                 <span className="tabular-nums text-right text-slate-700">
                   {s.count} ({s.pct}%)
                 </span>
-                <span className="tabular-nums text-right text-slate-600">
-                  {moneyEUR(s.value_cents)}
-                </span>
+                {canSeePrices && (
+                  <span className="tabular-nums text-right text-slate-600">
+                    {moneyEUR(s.value_cents)}
+                  </span>
+                )}
               </div>
             ))}
 
@@ -753,7 +759,8 @@ export default async function RefurbReceptionDetailPage({
         supplierInvoiceNr={reception.supplier_invoice_nr}
         receptionId={reception.id}
         initialStatusFilter={initialStatusFilter}
-        initialItems={sourceItems as any}
+        initialItems={(canSeePrices ? sourceItems : sourceItems.map((it) => ({ ...it, price_cents: null }))) as any}
+        canSeePrices={canSeePrices}
         statusOptions={statusOptions}
         locationOptions={locationOptions}
         defaultStatusValue={defaultStatusValue}

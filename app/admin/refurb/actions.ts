@@ -367,11 +367,19 @@ async function fetchItemsForReception(receptionId: string): Promise<RefurbItem[]
   return data as RefurbItem[];
 }
 
+// Aankoopprijzen zijn alleen zichtbaar voor admins (later ook voor een financieel recht).
+// Voor andere gebruikers gaat price_cents niet mee naar de browser.
+async function itemsForClient(receptionId: string): Promise<RefurbItem[]> {
+  const items = await fetchItemsForReception(receptionId);
+  if (await isAdminServer()) return items;
+  return items.map((it) => ({ ...it, price_cents: null }));
+}
+
 // ✅ Export zodat client na bulk/paste de items in 1 call kan herladen
 export async function fetchReceptionItems(receptionId: string): Promise<RefurbItem[]> {
   await requireAccess('refurb', 'read', false);
 
-  return fetchItemsForReception(receptionId);
+  return itemsForClient(receptionId);
 }
 
 /**
@@ -398,6 +406,10 @@ export async function updateRefurbItemCell(
   await requireAccess('refurb', 'write', false);
 
   const isAdmin = await isAdminServer();
+
+  if (field === "price_cents" && !isAdmin) {
+    throw new Error("Alleen een admin kan aankoopprijzen wijzigen.");
+  }
 
   // status rules (server-side)
   if (![...LOCK_AFTER_FILL_FIELDS, ...ALWAYS_EDITABLE_FIELDS].includes(field)) {
@@ -628,6 +640,10 @@ export async function pasteIntoRefurbColumn(
 
   const isAdmin = await isAdminServer();
 
+  if (field === "price_cents" && !isAdmin) {
+    throw new Error("Alleen een admin kan aankoopprijzen wijzigen.");
+  }
+
   const lines = rawLines.map((l) => l.replace(/\r/g, ""));
   if (![...LOCK_AFTER_FILL_FIELDS, ...ALWAYS_EDITABLE_FIELDS].includes(field)) {
     throw new Error("Ongeldig veld.");
@@ -637,7 +653,7 @@ export async function pasteIntoRefurbColumn(
   }
 
   if (!lines.length) {
-    return fetchItemsForReception(receptionId);
+    return itemsForClient(receptionId);
   }
 
   const existing = await fetchItemsForReception(receptionId);
@@ -767,7 +783,7 @@ export async function pasteIntoRefurbColumn(
     }
   }
 
-  return fetchItemsForReception(receptionId);
+  return itemsForClient(receptionId);
 }
 
 export type ErpSkuSearchResult = {
@@ -1095,7 +1111,7 @@ export async function deleteRefurbReceptionItem(input: {
   });
   if (error) throw new Error('Rij kon niet verwijderd worden; controleer op geboekte toestellen.');
   revalidatePath(`/admin/refurb/${receptionId}`);
-  return fetchItemsForReception(receptionId);
+  return itemsForClient(receptionId);
 }
 
 /**
