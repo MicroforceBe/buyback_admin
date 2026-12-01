@@ -582,6 +582,8 @@ export default function RefurbReceptionTable({
   const [bulkOpen, setBulkOpen] = useState(false);
   const [rmaOpen, setRmaOpen] = useState(false);
   const [rmaCopied, setRmaCopied] = useState(false);
+  const [partsOpen, setPartsOpen] = useState(true);
+  const [partsCopied, setPartsCopied] = useState<string | null>(null);
   const [bulkEnableStatus, setBulkEnableStatus] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<string>("");
   const [bulkEnableLocation, setBulkEnableLocation] = useState(false);
@@ -1036,6 +1038,29 @@ async function copyCompleteRmaOverview() {
 
   const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedIds.has(id));
   const someFilteredSelected = filteredIds.some((id) => selectedIds.has(id)) && !allFilteredSelected;
+
+  // Gebruikte parts in de geselecteerde rijen: per part-SKU hoe vaak hij voorkomt.
+  const selectedParts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let rows = 0;
+    for (const it of items) {
+      if (!selectedIds.has(it.id)) continue;
+      rows++;
+      for (const part of parseUsedParts(it.used_parts ?? null)) {
+        counts.set(part, (counts.get(part) ?? 0) + 1);
+      }
+    }
+    const list = [...counts.entries()]
+      .map(([sku, count]) => ({ sku, count }))
+      .sort((a, b) => b.count - a.count || a.sku.localeCompare(b.sku));
+    return { rows, list, total: list.reduce((sum, p) => sum + p.count, 0) };
+  }, [items, selectedIds]);
+
+  async function copyParts(key: string, text: string) {
+    await copyToClipboard(text);
+    setPartsCopied(key);
+    window.setTimeout(() => setPartsCopied((k) => (k === key ? null : k)), 1500);
+  }
 
   useEffect(() => {
     if (!headerCheckboxRef.current) return;
@@ -1980,6 +2005,82 @@ async function copyCompleteRmaOverview() {
           </div>
         )}
       </div>}
+      {/* Gebruikte parts in de selectie */}
+      <div className="reception-panel">
+        <button
+          type="button"
+          className="reception-panel-heading"
+          aria-expanded={partsOpen}
+          aria-controls={'parts-panel-'+receptionId}
+          onClick={() => setPartsOpen((v) => !v)}
+        >
+          <strong>Gebruikte parts in selectie</strong>
+          <div className="flex items-center gap-2 text-[11px] text-slate-600">
+            <span>
+              {selectedParts.rows} {selectedParts.rows === 1 ? "artikel" : "artikels"} geselecteerd · {selectedParts.total} parts · {selectedParts.list.length} SKU's
+            </span>
+            <span className="reception-chevron" aria-hidden="true">›</span>
+          </div>
+        </button>
+
+        {partsOpen && (
+          <div id={'parts-panel-'+receptionId} className="reception-panel-body space-y-2">
+            {selectedParts.rows === 0 ? (
+              <p className="text-[11px] text-slate-500">Vink artikels aan in de lijst hieronder om hun gebruikte parts te tellen.</p>
+            ) : selectedParts.list.length === 0 ? (
+              <p className="text-[11px] text-slate-500">De geselecteerde artikels hebben geen gebruikte parts.</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="bb-btn text-[11px] px-3 h-7"
+                    title="Kopieer alle part-SKU's met aantal (SKU, tab, aantal per regel)"
+                    onClick={() => copyParts("__all__", selectedParts.list.map((p) => p.sku + "\t" + p.count).join("\n"))}
+                  >
+                    {partsCopied === "__all__" ? "✓ Gekopieerd" : "⧉ Kopieer SKU's + aantal"}
+                  </button>
+                  <button
+                    type="button"
+                    className="bb-btn text-[11px] px-3 h-7"
+                    title="Kopieer elke part-SKU zo vaak als hij gebruikt is (één per regel)"
+                    onClick={() => copyParts("__each__", selectedParts.list.flatMap((p) => Array(p.count).fill(p.sku)).join("\n"))}
+                  >
+                    {partsCopied === "__each__" ? "✓ Gekopieerd" : "⧉ Kopieer als lijst (1 per stuk)"}
+                  </button>
+                </div>
+                <table className="w-full max-w-xl text-[12px]">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500">
+                      <th className="py-1 pr-3 font-semibold">Part-SKU</th>
+                      <th className="py-1 pr-3 text-right font-semibold">Aantal</th>
+                      <th className="py-1" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedParts.list.map((p) => (
+                      <tr key={p.sku} className="border-t border-slate-100">
+                        <td className="py-1 pr-3 font-mono">{p.sku}</td>
+                        <td className="py-1 pr-3 text-right font-semibold tabular-nums">{p.count}</td>
+                        <td className="py-1 text-right">
+                          <button
+                            type="button"
+                            className="bb-btn text-[11px] px-2 h-7"
+                            title={"Kopieer " + p.sku}
+                            onClick={() => copyParts(p.sku, p.sku)}
+                          >
+                            {partsCopied === p.sku ? "✓" : "⧉"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </div>
+        )}
+      </div>
       {/* RMA overzicht */}
       <div className="overflow-hidden rounded-md border border-red-200 bg-white text-xs">
         <div className="reception-panel-heading">
