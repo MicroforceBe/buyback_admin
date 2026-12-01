@@ -5,6 +5,7 @@ import { loadAnalyticsInput } from './data';
 import SupplierBars from './SupplierBars';
 import {buildSupplierRmaOutcomes} from '@/lib/supplierRmaResolution';
 import RmaOutcomes from './RmaOutcomes';
+import BatteryAnalysis from './BatteryAnalysis';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -82,6 +83,7 @@ export default async function RefurbAnalyticsPage({ searchParams }: { searchPara
         </table></div>
       </details>
     </section>
+    <BatteryAnalysis data={data.battery} />
     <h2 className="text-base font-semibold">Alle aankopen en RMA binnen de selectie</h2>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{cards.map(card => <div key={card.label} className="rounded-md border bg-white p-4"><div className="text-xs text-slate-500">{card.label}</div><div className="mt-1 text-xl font-semibold tabular-nums">{card.value}</div></div>)}</div>
     <p className="text-xs text-slate-500">Zonder datumfilter: alle recepties. RMA totaal telt elk artikel één keer, ook wanneer een geregistreerd RMA-artikel later een andere status krijgt. Een ingevuld compensatiebedrag is een verwacht bedrag en betekent niet dat een toestel hersteld is. RMA % = RMA totaal / aangekochte artikelen binnen de gekozen receptieperiode. Overige RMA zijn de RMA-artikelen zonder ingevulde compensatie, inclusief eventuele terugbetalingen. Bedragen zijn opgeslagen bedragen, zonder btw-herberekening.</p>
