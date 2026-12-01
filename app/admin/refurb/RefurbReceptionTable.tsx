@@ -58,6 +58,8 @@ type Props = {
   canReadRma?:boolean;
   canManageRma?:boolean;
   canFinanceRma?:boolean;
+  /** Aankoopprijzen tonen: alleen admins (later ook een financieel recht). */
+  canSeePrices?: boolean;
 };
 
 // SKU en used_parts blijven editable (dus NIET locken op fill)
@@ -538,6 +540,7 @@ export default function RefurbReceptionTable({
   canReadRma = canUseAdminStatuses,
   canManageRma = canWrite && canUseAdminStatuses,
   canFinanceRma = canManageRma && canUseAdminStatuses,
+  canSeePrices = false,
   vatScheme,
   supplierInvoiceNr = null,
 }: Props) {
@@ -561,7 +564,8 @@ export default function RefurbReceptionTable({
   // kolom toggles (default ingeklapt)
   const [showExtraSn, setShowExtraSn] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [showPrice, setShowPrice] = useState(false); // ✅ nieuw (default ingeklapt)
+  const [showPriceToggle, setShowPrice] = useState(false); // ✅ nieuw (default ingeklapt)
+  const showPrice = canSeePrices && showPriceToggle;
   const [showSupplierRemarks, setShowSupplierRemarks] = useState(false); // ✅ nieuw (default ingeklapt)
 
   // lijstblokken (default open: niet-afgewerkt, default collapsed: afgewerkt)
@@ -2282,6 +2286,7 @@ async function copyCompleteRmaOverview() {
               <span>Extra SN</span>
             </button>
 
+            {canSeePrices && (
             <button
               type="button"
               onClick={() => setShowPrice((v) => !v)}
@@ -2292,6 +2297,7 @@ async function copyCompleteRmaOverview() {
               </span>
               <span>Price</span>
             </button>
+            )}
 
             <button
               type="button"
@@ -2497,7 +2503,7 @@ async function copyCompleteRmaOverview() {
                     <tr>
                       <td className="px-2 py-3 border text-[11px] text-slate-500" colSpan={colSpan}>
                         Nog geen toestellen in deze receptie. Typ één waarde en verlaat het veld om het toestel op te slaan, of plak een kolom uit Excel (bv.
-                        IMEI/SN, SKU, Description, Price...) om rijen aan te maken. Status en Location gebruiken hun
+                        IMEI/SN, SKU, Description{canSeePrices ? ", Price" : ""}...) om rijen aan te maken. Status en Location gebruiken hun
                         ingestelde default-waarde bij het importeren.
                       </td>
                     </tr>

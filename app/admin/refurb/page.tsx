@@ -653,6 +653,8 @@ export default async function RefurbListPage({
 
   const isAdmin =
     !!user && (user as any).role === "admin";
+  // Aankoopprijzen: voorlopig alleen admins (later ook een financieel recht).
+  const canSeePrices = isAdmin;
 
   const showCompleted = searchParams?.show_completed === "1";
   const completedCount = receptions.filter((reception) =>
@@ -809,7 +811,7 @@ export default async function RefurbListPage({
       </details>
       <details id="reception-overview" className="reception-panel">
         <summary className="reception-panel-heading"><strong>Overzicht</strong><span className="reception-chevron" aria-hidden="true">›</span></summary>
-        <div className="reception-panel-body"><div className="rma-stats reception-overview-stats">{[{name:'Openstaande recepties',value:receptions.length-completedCount},{name:'Te verwerken artikelen',value:openItems},{name:'Openstaande aankoopwaarde',value:openMoney},{name:'Artikelen in overzicht',value:visibleReceptions.reduce((sum,row)=>sum+(row.total_items??0),0)},{name:'Garantie vervalt binnen 7 dagen',value:expiringItems}].map(row=><div className="rma-stat" key={row.name}><div className="rma-stat-title">{row.name}</div><div className="rma-stat-value">{row.value}</div></div>)}</div>{overviewUnavailable?<p role="alert">Openstaande bedragen en modellen konden niet volledig geladen worden. Vernieuw de pagina.</p>:<><p className="reception-open-note">Aankoopwaarde van alle openstaande artikelen.{openOverview.missingPrices>0?` Voor ${openOverview.missingPrices} artikelen ontbreekt de aankoopprijs.`:''}</p><OpenReceptionModels rows={openOverview.groups}/></>}</div>
+        <div className="reception-panel-body"><div className="rma-stats reception-overview-stats">{[{name:'Openstaande recepties',value:receptions.length-completedCount},{name:'Te verwerken artikelen',value:openItems},...(canSeePrices?[{name:'Openstaande aankoopwaarde',value:openMoney}]:[]),{name:'Artikelen in overzicht',value:visibleReceptions.reduce((sum,row)=>sum+(row.total_items??0),0)},{name:'Garantie vervalt binnen 7 dagen',value:expiringItems}].map(row=><div className="rma-stat" key={row.name}><div className="rma-stat-title">{row.name}</div><div className="rma-stat-value">{row.value}</div></div>)}</div>{overviewUnavailable?<p role="alert">{canSeePrices?'Openstaande bedragen en modellen':'Openstaande modellen'} konden niet volledig geladen worden. Vernieuw de pagina.</p>:<>{canSeePrices&&<p className="reception-open-note">Aankoopwaarde van alle openstaande artikelen.{openOverview.missingPrices>0?` Voor ${openOverview.missingPrices} artikelen ontbreekt de aankoopprijs.`:''}</p>}<OpenReceptionModels showPrices={canSeePrices} rows={canSeePrices?openOverview.groups:openOverview.groups.map(row=>({...row,purchaseCents:0,missingPrices:0}))}/></>}</div>
       </details>
       </div>
       <section className="rma-section"><div className="reception-deliveries-header"><h2>Leveringen</h2><div className="reception-deliveries-actions">

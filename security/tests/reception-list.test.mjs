@@ -9,7 +9,7 @@ const reception=id=>({id,reception_number:'Reception '+id,reception_date:'2026-1
 const item=(id,reception_id,refurb_status)=>({id,reception_id,refurb_status});
 function nodes(tree,predicate){const all=[];function walk(node){if(Array.isArray(node)){node.forEach(walk);return;}if(!node||typeof node!=='object')return;if(predicate(node))all.push(node);walk(node.props?.children);}walk(tree);return all;}
 function text(node){if(Array.isArray(node))return node.map(text).join(' ');if(node&&typeof node==='object')return text(node.props?.children);return typeof node==='string'||typeof node==='number'?String(node):'';}
-async function render({erp=[],erpError=false,receptionSearch=[],leadSearch=[],canReadLeads=false,models=[],modelsError=false,work=[],params={},allowed=true,itemsError=false,receptions=[reception('done'),reception('open'),reception('empty')],items=[item('1','done','booked'),item('2','open','rma')],options=[],transitions=[]}={}){
+async function render({role='admin',erp=[],erpError=false,receptionSearch=[],leadSearch=[],canReadLeads=false,models=[],modelsError=false,work=[],params={},allowed=true,itemsError=false,receptions=[reception('done'),reception('open'),reception('empty')],items=[item('1','done','booked'),item('2','open','rma')],options=[],transitions=[]}={}){
  const reads=[],ranges=[];let userReads=0;
  const db={from(table){reads.push(table);let from=0,to=Infinity,search=false;const q={select(){return q;},eq(){return q;},order(){return q;},in(){return q;},range(a,b){from=a;to=b;if(table==='refurb_reception_items')ranges.push([a,b]);return q;},or(){search=true;return q;},ilike(){search=true;return q;},limit(){return q;},then(resolve,reject){const data=search?(table==='refurb_reception_items'?receptionSearch:table==='buyback_leads'?leadSearch:[]):table==='refurb_receptions'?receptions:table==='refurb_reception_items'?items.slice(from,to+1):table==='erp_articles'?erp.slice(from,to+1):table==='refurb_models'?models:table==='refurb_status_options'?options:table==='refurb_status_transitions'?transitions:[];return Promise.resolve({data,error:(itemsError&&table==='refurb_reception_items'||modelsError&&table==='refurb_models'||erpError&&table==='erp_articles')?{message:'Synthetic read failure'}:null}).then(resolve,reject);}};return q;}};
  class FixtureDate extends Date {constructor(value){super(arguments.length?value:'2026-10-26T10:00:00Z');}}
@@ -32,7 +32,7 @@ async function render({erp=[],erpError=false,receptionSearch=[],leadSearch=[],ca
   '@/lib/security/access':{requirePageAccess:async()=>{if(!allowed)throw Error('ACCESS_DENIED');},requireAccess:async()=>{throw Error('No actions permitted');}},
   'next/link':{default:'Link'},
   '@/lib/supabaseAdmin':{supabaseAdmin:db},
-  '@/lib/getCurrentAdminUser':{getCurrentAdminUser:async()=>{userReads++;return {role:'user'};}},
+  '@/lib/getCurrentAdminUser':{getCurrentAdminUser:async()=>{userReads++;return {role};}},
   'next/navigation':{redirect:()=>{throw Error('No redirects expected');}},
   'next/cache':{revalidatePath:()=>{throw Error('No mutations permitted');}},
   'react/jsx-runtime':{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'Fragment'},
@@ -181,3 +181,14 @@ test('waiting badge reports exact available devices over total, including duplic
  const unknown=nodes(failed.tree,n=>n.type==='Link'&&n.props.title?.includes('Controle niet beschikbaar'))[0];assert.match(text(unknown),/\?\/3/);assert.equal(nodes(unknown,n=>n.type==='WaitingSkuCheck').length,0);
 });
 
+
+test('purchase prices on the reception overview are only sent to admins',async()=>{
+ const items=[{...item('1','open','new'),description:'iPhone 13',price_cents:10000}];
+ const {tree}=await render({role:'user',receptions:[reception('open')],items});
+ const panel=nodes(tree,n=>n.type==='details'&&n.props.id==='reception-overview')[0];
+ assert.doesNotMatch(text(panel),/aankoopwaarde/i);assert.doesNotMatch(text(panel),/100,00/);
+ const table=nodes(panel,n=>n.type==='OpenReceptionModels')[0];
+ assert.equal(table.props.showPrices,false);assert.equal(table.props.rows.reduce((n,r)=>n+r.purchaseCents,0),0);
+ const admin=await render({role:'admin',receptions:[reception('open')],items});
+ assert.equal(nodes(admin.tree,n=>n.type==='OpenReceptionModels')[0].props.showPrices,true);
+});
