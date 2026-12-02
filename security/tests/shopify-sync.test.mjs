@@ -454,6 +454,18 @@ test('quiet runs are pruned after 24 hours, other runs after 30 days', async () 
   assert.ok(hours > 23.9 && hours < 24.1);
 });
 
+test('a different model variant is never used as the most similar product', async () => {
+  const { plan } = await loadModules();
+  const existing = [
+    { sku: '211000041000', title: 'iPhone 17 Pro Max 512GB Orange Refurbished 5* M', tags: ['cat_iPhone', 'cat_iPhone 17 Pro Max'] },
+    { sku: '211000041001', title: 'iPhone 17 Pro 256GB Silver Refurbished 4*', tags: ['cat_iPhone', 'cat_iPhone 17 Pro'] },
+    { sku: '211000041002', title: 'iPhone 17 512GB Orange Refurbished 5* M', tags: ['cat_iPhone', 'cat_iPhone 17'] },
+  ];
+  assert.equal(plain(plan.suggestCategoryTags('211000042231', 'iPhone 17 Pro 512GB Orange Refurbished 5* M', existing)).fromSku, '211000041001');
+  assert.equal(plain(plan.suggestCategoryTags('211000042232', 'iPhone 17 256GB Mist Blue Refurbished 5*', existing)).fromSku, '211000041002');
+  assert.equal(plan.suggestCategoryTags('211000042233', 'iPhone 17 Pro Max 1TB Blue', existing.slice(1)), null);
+});
+
 test('category tags are copied from the most similar product in the same SKU family', async () => {
   const { plan } = await loadModules();
   const existing = [

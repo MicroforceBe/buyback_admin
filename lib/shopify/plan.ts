@@ -615,6 +615,8 @@ export const NO_IMAGE_TAG = 'geen-afbeelding';
 export const NO_DESCRIPTION_TAG = 'geen-beschrijving';
 
 const titleTokens = (t: string) => t.toLowerCase().replace(/[^a-z0-9.+-]+/g, ' ').trim().split(' ').filter(Boolean);
+/** Words that name a different model when they follow the shared start of two titles (Olivier 2/12: an iPhone 17 Pro got the iPhone 17 Pro Max category). */
+const MODEL_WORDS = new Set(['max', 'plus', 'mini', 'pro', 'ultra', 'air', 'fe', 'e', 'se', 'lite', 'edge', 'flip', 'fold']);
 const skuFamily = (sku: string) => sku.trim().padStart(12, '0').slice(0, 3);
 const isCategoryTag = (tag: string) => (tag.startsWith('cat_') && tag.length > 4) || (tag.startsWith('attribute_set_code_') && tag.length > 19);
 
@@ -634,6 +636,9 @@ export function rankSimilar<T extends { sku: string; title: string }>(sku: strin
     let lead = 0;
     while (lead < words.length && lead < other.length && words[lead] === other[lead]) lead++;
     if (lead < 2) continue;
+    // A different model variant (iPhone 17 Pro vs iPhone 17 Pro Max) is never "similar": stop when the
+    // first differing word on either side is a model word.
+    if (MODEL_WORDS.has(words[lead] ?? '') || MODEL_WORDS.has(other[lead] ?? '')) continue;
     const a = new Set(words), b = new Set(other);
     const overlap = [...a].filter(w => b.has(w)).length / new Set([...a, ...b]).size;
     ranked.push({ ...e, lead, score: lead * 10 + overlap });
