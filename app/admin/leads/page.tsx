@@ -1,3 +1,4 @@
+import { CHANNEL_LABEL, HEARD_VIA_LABEL, attributionSummary } from "@/lib/leadAttribution";
 import LocalDate from '@/app/admin/LocalDate';
 import { requirePageAccess } from '@/lib/security/access';
 // app/admin/leads/page.tsx
@@ -615,6 +616,9 @@ export default async function LeadsPage({
         "label_pdf_url",
         "cancel_reason",
         "status_history",
+        "channel",
+        "heard_via",
+        "attribution",
       ].join(","),
       { count: "exact" }
     );
@@ -1103,6 +1107,7 @@ export default async function LeadsPage({
                 >
                   Datum
                 </a>
+                <div className="text-[11px] text-gray-500">en bron</div>
               </th>
               <th className="px-3 py-2 border-b border-r border-gray-200 w-[260px]">
                 <span className="font-semibold">Klant</span>
@@ -1284,6 +1289,12 @@ export default async function LeadsPage({
 
                   <td className="px-3 py-2 border-r border-gray-175 align-top">
                     {fmtDate(lead.created_at)}
+                    {/* Herkomst van de lead (Olivier 3/12) */}
+                    <div className="mt-1 text-[11px] text-slate-600" title={attributionSummary((lead as any).attribution) || undefined}>
+                      <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 font-medium">{CHANNEL_LABEL[(lead as any).channel] ?? 'Onbekend'}</span>
+                      {(lead as any).heard_via && <div className="mt-0.5 text-slate-500">Zelf: {HEARD_VIA_LABEL[(lead as any).heard_via] ?? (lead as any).heard_via}</div>}
+                      {(lead as any).attribution?.last?.utm_campaign && <div className="mt-0.5 text-slate-500 break-all">{(lead as any).attribution.last.utm_campaign}</div>}
+                    </div>
                   </td>
 
                   <td className="px-3 py-2 border-r border-gray-200 align-top">
