@@ -741,6 +741,10 @@ export async function updateLeadInlineAction(formData: FormData) {
     if (statusRaw === "cancelled" && !cancelReason) {
       redirect(`/admin/leads?msg=${encodeURIComponent("cancel_reason_required")}`);
     }
+    // Olivier 3/12: alleen admin-gebruikers mogen een lead op "Geannuleerd" zetten.
+    if (statusRaw === "cancelled" && (adminUser as any)?.role !== "admin") {
+      redirect(`/admin/leads?msg=${encodeURIComponent("forbidden:cancel_admin_only")}`);
+    }
   }
 
   const desired: Record<string, any> = {};

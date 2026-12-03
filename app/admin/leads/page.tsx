@@ -271,6 +271,8 @@ export default async function LeadsPage({
   const canReadLeads = hasPermission(adminUser, "leads", "read");
   const canWriteLeads = hasPermission(adminUser, "leads", "write");
   const canFinalizeLeads = hasPermission(adminUser, "leads_finalize", "write");
+  // Olivier 3/12: alleen admin-gebruikers mogen een lead annuleren.
+  const canCancelLeads = (adminUser as any)?.role === "admin";
 
   if (!canReadLeads) {
     return (
@@ -1067,6 +1069,12 @@ export default async function LeadsPage({
         </details>
       </div>
 
+      {searchParams.msg === 'forbidden:cancel_admin_only' && (
+        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          Alleen een admin kan een lead op Geannuleerd zetten. De status is niet gewijzigd.
+        </div>
+      )}
+
       {searchParams.msg === 'lead_validation_failed' && (
         <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
           {leadValidationMessage(searchParams.fields)}
@@ -1458,7 +1466,7 @@ export default async function LeadsPage({
                               id={lead.id}
                               currentStatus={curr}
                               currentLabel={statusLabel(curr)}
-                              options={trans.map(t => ({value: t.value, label: t.label, disabled: curr === 'check_passed' && (t.value === 'done' || t.value === 'cancelled') && !canFinalizeLeads}))}
+                              options={trans.map(t => ({value: t.value, label: t.value === 'cancelled' && !canCancelLeads ? `${t.label} (alleen admin)` : t.label, disabled: (curr === 'check_passed' && (t.value === 'done' || t.value === 'cancelled') && !canFinalizeLeads) || (t.value === 'cancelled' && !canCancelLeads)}))}
                               savedFields={{model: lead.model, customer_number: lead.customer_number, sku: lead.sku, imei_sn: lead.imei_sn, battery_percentage: lead.battery_percentage, used_parts_skus: lead.used_parts_skus}}
                               canSave={!saveDisabled}
                               cancelReason={lead.cancel_reason ?? null}
