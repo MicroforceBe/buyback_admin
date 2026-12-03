@@ -1,4 +1,4 @@
-import { CHANNEL_LABEL, HEARD_VIA_LABEL } from "@/lib/leadAttribution";
+import { CHANNEL_LABEL } from "@/lib/leadAttribution";
 import { requirePageAccess } from '@/lib/security/access';
 // app/admin/leads/analytics/page.tsx
 
@@ -41,7 +41,6 @@ export type AnalyticsLead = {
   email: string | null;
   status_history: any[] | null;
   channel?: string | null;
-  heard_via?: string | null;
 };
 
 function toIsoDate(d: Date) {
@@ -130,7 +129,6 @@ async function getLeads(from: string, to: string): Promise<AnalyticsLead[]> {
         "email",
         "status_history",
         "channel",
-        "heard_via",
       ].join(",")
     )
     .order("created_at", { ascending: false })
@@ -211,14 +209,12 @@ function LeadChannels({ leads }: { leads: AnalyticsLead[] }) {
     rows.set(k, r);
   }
   const list = [...rows.entries()].sort((a, b) => b[1].leads - a[1].leads);
-  const heard = new Map<string, number>();
-  for (const l of leads) if (l.heard_via) heard.set(l.heard_via, (heard.get(l.heard_via) || 0) + 1);
   const eur = (c: number) => `€${Math.round(c / 100).toLocaleString("nl-BE")}`;
   return (
     <section className="mx-auto mt-6 max-w-6xl rounded-3xl border bg-white p-5 shadow-sm">
       <h2 className="text-lg font-semibold">Herkomst van de leads</h2>
       <p className="mt-1 text-xs text-slate-500">
-        Kanaal = laatste bezoek met een herkenbare bron (UTM, klik-ID of vorige website), anders het eerste bezoek, anders wat de klant zelf koos. Leads van voor 3 december 2026 hebben geen herkomst en staan onder Onbekend.
+        Kanaal = laatste bezoek met een herkenbare bron (UTM, klik-ID of vorige website), anders het eerste bezoek. Leads van voor 3 december 2026 hebben geen herkomst en staan onder Onbekend.
       </p>
       <table className="mt-3 w-full text-sm">
         <thead><tr className="text-left text-slate-500"><th className="py-1">Kanaal</th><th className="py-1 text-right">Leads</th><th className="py-1 text-right">Afgerond</th><th className="py-1 text-right">Van lead naar aankoop</th><th className="py-1 text-right">Geannuleerd</th><th className="py-1 text-right">Uitbetaald</th></tr></thead>
@@ -235,11 +231,6 @@ function LeadChannels({ leads }: { leads: AnalyticsLead[] }) {
           ))}
         </tbody>
       </table>
-      {heard.size > 0 && (
-        <p className="mt-3 text-xs text-slate-600">
-          Zelf opgegeven bij &quot;Hoe ken je ons?&quot;: {[...heard.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${HEARD_VIA_LABEL[k] ?? k} ${n}`).join(", ")}.
-        </p>
-      )}
     </section>
   );
 }

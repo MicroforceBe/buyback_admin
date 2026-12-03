@@ -109,7 +109,7 @@ export function channelOfTouch(t: Touch | null | undefined): Channel | null {
   return null;
 }
 
-// Laatste bezoek met een herkenbare bron telt; anders het eerste; anders wat de klant zelf koos; anders direct.
+// Laatste bezoek met een herkenbare bron telt; anders het eerste; anders direct.
 export function deriveChannel(a: Attribution | null, heardVia: string | null): Channel {
   const last = channelOfTouch(a?.last ?? null);
   if (last) return last;
