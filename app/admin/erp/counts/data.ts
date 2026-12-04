@@ -6,3 +6,18 @@ export async function countSessions(page:number,location:string,status:string){l
 export async function countDetail(id:string){const [s,lines,zones,issues,events]=await Promise.all([supabaseAdmin.from('stock_count_sessions').select('*').eq('id',id).maybeSingle(),rows('stock_count_lines','article_id,sku,ean,title,group_name,subgroup_name,model,expected_qty,counted_qty,round,needs_recount,review_qty,review_missing',id),rows('stock_count_zones','id,name,assigned_to,status,scan_count',id),rows('stock_count_open_issues','id,code,actor,zone_id,created_at',id),supabaseAdmin.from('stock_count_events').select('id,kind,actor,created_at,note,quantity,serial,code,article_id,round,result').eq('session_id',id).order('created_at',{ascending:false}).limit(40)]);if(s.error||events.error)throw Error('De telling kon niet volledig worden geladen.');return {session:s.data,lines:lines as CountLine[],zones,issues,events:events.data??[],notes:await lineNotes(id)};}
 /** Laatste opmerking per artikel (gebeurtenissen van soort line_note, 4/12). */
 async function lineNotes(id:string){const notes:Record<string,LineNote>={};for(let start=0;;start+=1000){const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,note,actor,created_at').eq('session_id',id).eq('kind','line_note').order('created_at').order('id').range(start,start+999);if(error)throw Error('De telling kon niet volledig worden geladen.');for(const r of data??[])if(r.article_id&&r.note)notes[r.article_id]={note:r.note,actor:r.actor,created_at:r.created_at};if(!data||data.length<1000)return notes;}}
+
+/** 4/12: keuzelijst "Wat tel je?": actieve hoofdgroepen met subgroepen en het aantal SKU's met voorraad per winkel. */
+export async function countScopes(){
+ const {data:groupRows,error:ge}=await supabaseAdmin.from('erp_article_groups').select('id,parent_id,name,active').eq('active',true).order('name');
+ if(ge)throw Error('Groepen konden niet worden geladen.');
+ const stock:{id:string;stock_gentbrugge:number|null;stock_oudenaarde:number|null;stock_antwerpen:number|null}[]=[];
+ for(let start=0;;start+=1000){const {data,error}=await supabaseAdmin.from('erp_articles').select('id,stock_gentbrugge,stock_oudenaarde,stock_antwerpen').eq('missing_from_erp',false).or('stock_gentbrugge.gt.0,stock_oudenaarde.gt.0,stock_antwerpen.gt.0').order('id').range(start,start+999);if(error)throw Error('Voorraad kon niet worden geladen.');stock.push(...(data??[]));if(!data||data.length<1000)break;}
+ const cls=new Map<string,{g:string|null;s:string|null}>();
+ for(let i=0;i<stock.length;i+=200){const {data,error}=await supabaseAdmin.from('erp_article_classified').select('id,article_group_id,article_subgroup_id').in('id',stock.slice(i,i+200).map(r=>r.id));if(error)throw Error('Indeling kon niet worden geladen.');for(const r of data??[])cls.set(r.id,{g:r.article_group_id,s:r.article_subgroup_id});}
+ const counts:Record<string,Record<string,number>>={gentbrugge:{},oudenaarde:{},antwerpen:{}};
+ for(const r of stock){const c=cls.get(r.id);if(!c)continue;for(const loc of ['gentbrugge','oudenaarde','antwerpen'] as const){if(!((r as any)['stock_'+loc]>0))continue;const m=counts[loc];m.all=(m.all??0)+1;if(c.g)m['g:'+c.g]=(m['g:'+c.g]??0)+1;if(c.s)m['s:'+c.s]=(m['s:'+c.s]??0)+1;}}
+ const rows=groupRows??[];
+ const groups=rows.filter(g=>!g.parent_id).map(g=>({id:g.id,name:g.name,subgroups:rows.filter(s=>s.parent_id===g.id).map(s=>({id:s.id,name:s.name}))}));
+ return {groups,counts};
+}
