@@ -217,10 +217,11 @@ begin
    event_article:=aid;event_round:=l.round;
    result:=jsonb_build_object('ok',true,'article_id',aid,'sku',l.sku);
   elsif p_command='approve' then
-   -- 4/12 (Olivier): controleverslag optioneel; elke SKU waar geteld afwijkt van de startvoorraad heeft een opmerking nodig.
+   -- 4/12 (Olivier): controleverslag optioneel; elke SKU waar geteld (niet geteld = 0) afwijkt van de startvoorraad heeft een opmerking nodig.
    if s.status<>'review' or length(note)>1000 or coalesce((p_payload->>'confirmed')::boolean,false) is not true then raise exception 'stock_approval_required'; end if;
-   if exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and cl.counted_qty is not null and cl.counted_qty is distinct from cl.expected_qty and not exists(select 1 from public.stock_count_events ev where ev.session_id=sid and ev.article_id=cl.article_id and ev.kind='line_note')) then raise exception 'stock_line_notes'; end if;
-   if exists(select 1 from public.stock_count_lines where session_id=sid and (needs_recount or (s.count_type='full' and counted_qty is null and (expected_qty is null or expected_qty<>0 or review_qty is null or review_qty<>0)))) then raise exception 'stock_uncounted'; end if;
+   if exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and coalesce(cl.counted_qty,0)<>coalesce(cl.expected_qty,0) and not exists(select 1 from public.stock_count_events ev where ev.session_id=sid and ev.article_id=cl.article_id and ev.kind='line_note')) then raise exception 'stock_line_notes'; end if;
+   -- 4/12 (Olivier): niet geteld = 0 (met verplichte opmerking als de startvoorraad niet 0 is); alleen een openstaande hertelling blokkeert.
+   if exists(select 1 from public.stock_count_lines where session_id=sid and needs_recount) then raise exception 'stock_uncounted'; end if;
    lock table public.erp_articles in share mode;
    if s.count_type='full' and exists(select 1 from public.erp_article_classified c join public.erp_articles a on a.id=c.id where not a.missing_from_erp and (s.group_id is null or c.article_group_id=s.group_id) and (s.subgroup_id is null or c.article_subgroup_id=s.subgroup_id) and (case s.location when 'gentbrugge' then a.stock_gentbrugge when 'oudenaarde' then a.stock_oudenaarde else a.stock_antwerpen end)>0 and not exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and cl.article_id=c.id)) then raise exception 'stock_scope_changed'; end if;
    if exists(select 1 from public.stock_count_lines cl left join public.erp_articles a on a.id=cl.article_id and not a.missing_from_erp where cl.session_id=sid and cl.counted_qty is not null and (cl.review_missing is distinct from (a.id is null) or cl.review_qty is distinct from case s.location when 'gentbrugge' then a.stock_gentbrugge when 'oudenaarde' then a.stock_oudenaarde else a.stock_antwerpen end)) then raise exception 'stock_erp_changed'; end if;
