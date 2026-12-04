@@ -2,6 +2,7 @@
 'use client';
 
 import { useTransition } from 'react';
+import { LogOut } from 'lucide-react';
 import { logoutAction } from './logout/actions';
 
 export default function LogoutButton() {
@@ -18,14 +19,8 @@ export default function LogoutButton() {
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleLogout}
-      disabled={isPending}
-      className="px-3 py-1 border rounded text-sm"
-    >
-      {isPending ? 'Afmelden…' : 'Afmelden'}
+    <button type="button" onClick={handleLogout} disabled={isPending} title="Afmelden" aria-label={isPending ? 'Afmelden…' : 'Afmelden'}>
+      <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
     </button>
   );
 }
-
