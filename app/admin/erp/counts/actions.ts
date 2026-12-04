@@ -2,10 +2,11 @@
 import {requireAccess} from '@/lib/security/access';
 import {supabaseAdmin} from '@/lib/supabaseAdmin';
 import {revalidatePath} from 'next/cache';
-import {countInput,countError,adminCountCommands,type CountResult} from '@/lib/stockCounts';
+import {countInput,countError,adminCountCommands,countLocations,type CountResult} from '@/lib/stockCounts';
 import {uuidPattern} from '@/lib/erpArticleProfile';
 export async function countCommand(command:string,form:FormData):Promise<CountResult>{
  const user = await requireAccess('erp','write',adminCountCommands.has(command));
+ if(command==='create')await autoName(form,user.email);
  const input=countInput(command,form);if('error' in input)return {ok:false,definitive:true,error:input.error};
  // 4/12 (Olivier): per ongeluk een IMEI/SN gescand in plaats van het SKU-label? Stel de SKU voor uit de recepties, of meld "SKU niet gevonden".
  let serialLooking=false;
@@ -55,4 +56,16 @@ async function serialToSku(sessionId:string,code:string):Promise<{result:CountRe
   if(lines&&lines.length===1){const l=lines[0];return {result:{ok:false,definitive:true,error:`Dit is een serienummer of IMEI. Het hoort bij SKU ${l.sku}${l.title?' · '+l.title:''}.`,serial_hit:{serial:c,article_id:l.article_id,sku:l.sku,title:l.title}}};}
   return {result:{ok:false,definitive:true,error:`Dit serienummer of IMEI hoort bij SKU ${skus.join(', ')}, maar die SKU valt niet onder deze telling. Scan het SKU-label of leg het toestel apart.`}};
  }catch{return null;}
+}
+
+/** 4/12 (Olivier): naam van een nieuwe telling = winkel + wat je telt + datum en uur; eerste telzone = voornaam. */
+async function autoName(form:FormData,email:string){
+ const loc=String(form.get('location')||'');const label=(countLocations as Record<string,string>)[loc]??loc;
+ const ids=['subgroup_id','group_id'].map(k=>String(form.get(k)||'')).filter(v=>uuidPattern.test(v));
+ let wat='Alles';
+ if(ids.length){const {data}=await supabaseAdmin.from('erp_article_groups').select('name').eq('id',ids[0]).maybeSingle();if(data?.name)wat=data.name;}
+ const nu=new Intl.DateTimeFormat('nl-BE',{timeZone:'Europe/Brussels',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
+ const d=(t:string)=>nu.find(p=>p.type===t)?.value??'';
+ if(!String(form.get('title')||'').trim())form.set('title',`${label} ${wat} ${d('day')}-${d('month')}-${d('year')} ${d('hour')}:${d('minute')}`.slice(0,150));
+ if(!String(form.get('zone')||'').trim()){const first=(email.split('@')[0]||'').split(/[._+-]/)[0]||'Zone 1';form.set('zone',first.charAt(0).toLocaleUpperCase('nl-BE')+first.slice(1).toLocaleLowerCase('nl-BE'));}
 }

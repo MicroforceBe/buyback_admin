@@ -26,8 +26,8 @@ export default function ScopeFields({groups,counts}:{groups:ScopeGroup[];counts:
  const sub=chosen.startsWith('s:')?chosen.slice(2):'';
  const group=chosen.startsWith('g:')?chosen.slice(2):sub?groups.find(g=>g.subgroups.some(s=>s.id===sub))?.id??'':'';
  return <>
-  <label>Winkel<select name="location" value={location} onChange={e=>setLocation(e.target.value)}>{Object.entries(countLocations).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
-  <label>Wat tel je?<select value={chosen} onChange={e=>setScope(e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+  <label>Stap 1 · Winkel<select name="location" value={location} onChange={e=>setLocation(e.target.value)}>{Object.entries(countLocations).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+  <label>Stap 2 · Wat ga je tellen?<select value={chosen} onChange={e=>setScope(e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
   <input type="hidden" name="group_id" value={group}/><input type="hidden" name="subgroup_id" value={sub}/>
   {chosen!=='all'&&n(chosen)===0&&<p className="count-alert">Deze keuze heeft geen voorraad in deze winkel.</p>}
  </>;
