@@ -11,7 +11,7 @@ export async function countCommand(command:string,form:FormData):Promise<CountRe
  let serialLooking=false;
  if(command==='scan'&&!input.payload.article_id&&!input.payload.serial){
   const hit=await serialToSku(String(input.payload.session_id),String(input.payload.code));
-  if(hit&&'result' in hit)return hit.result;
+  if(hit&&typeof hit==='object')return hit.result;
   serialLooking=!!hit;
  }
  try{
