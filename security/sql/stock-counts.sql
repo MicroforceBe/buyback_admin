@@ -91,7 +91,7 @@ declare
 begin
  if sid is null or rid is null or length(coalesce(p_actor,'')) not between 3 and 250 then raise exception 'stock_invalid'; end if;
  if p_command not in ('create','zone','zone_complete','zone_open','zone_claim','scan','undo','zero','resolve','review','recount','reopen','approve','cancel','line_note') then raise exception 'stock_invalid'; end if;
- if p_command in ('approve','recount','reopen','cancel','zone_claim') and not coalesce(p_admin,false) then raise exception 'stock_admin_required'; end if;
+ if p_command in ('approve','reopen','cancel','zone_claim') and not coalesce(p_admin,false) then raise exception 'stock_admin_required'; end if;
  perform pg_advisory_xact_lock(hashtextextended('stock-count:'||sid::text,0));
  select * into e from public.stock_count_events where id=rid;
  if found then
@@ -196,6 +196,8 @@ begin
    update public.stock_count_sessions set status='review',reviewed_at=now() where id=sid;
    result:=jsonb_build_object('ok',true);
   elsif p_command='recount' then
+   -- 4/12 (Olivier): hertellen door een admin of door wie in deze telling geteld heeft.
+   if not coalesce(p_admin,false) and not exists(select 1 from public.stock_count_zones where session_id=sid and assigned_to=p_actor) then raise exception 'stock_admin_required'; end if;
    if s.status<>'review' or length(note)<5 then raise exception 'stock_review_required'; end if;
    select * into l from public.stock_count_lines where session_id=sid and article_id=aid for update;
    if not found then raise exception 'stock_article_scope'; end if;

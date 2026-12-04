@@ -4,7 +4,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type CountLine={article_id:string;sku:string;ean:string|null;title:string|null;group_name:string|null;subgroup_name:string|null;model:string|null;expected_qty:number|null;counted_qty:number|null;review_qty:number|null;review_missing:boolean;round:number;needs_recount:boolean};
 export type CountResult={ok:boolean;definitive?:boolean;error?:string;session_id?:string;zone_id?:string;event_id?:string;issue_id?:string;article_id?:string;sku?:string;title?:string;counted_qty?:number;candidates?:{article_id:string;sku:string;title:string|null}[];serial_hit?:{serial:string;article_id:string;sku:string;title:string|null}};
 const commands=['create','zone','zone_complete','zone_open','zone_claim','scan','undo','zero','resolve','review','recount','reopen','approve','cancel','line_note'];
-export const adminCountCommands=new Set(['approve','recount','reopen','cancel','zone_claim']);
+export const adminCountCommands=new Set(['approve','reopen','cancel','zone_claim']);
 export function countInput(command:string,form:FormData):{payload:Record<string,unknown>}|{error:string}{
  if(!commands.includes(command))return {error:'Onbekende handeling.'};
  const value=(key:string)=>{const v=form.get(key);return typeof v==='string'?v.trim():'';};
