@@ -8,10 +8,12 @@ export const LANGS: Lang[] = ['nl', 'fr', 'en'];
 export const SHOP = 'https://microforce.be';
 export const MAX_CONFIGS = 12;
 
-/** Soort modelpagina uit de handle van de modelcollectie (niet van een product): MacBook, iPhone/Samsung, iPad of ''. */
+/** Soort modelpagina uit de handle van de modelcollectie (niet van een product): MacBook/iMac/Mac mini, iPhone/Samsung, iPad of ''. */
 export function collectionKind(collection: string): DeviceKind {
   const c = String(collection || '').toLowerCase();
   if (/^refurbished-macbook-[a-z0-9-]{1,80}$/.test(c)) return 'mac';
+  // iMac- en Mac mini-modelpagina's (Olivier 4/12/2026): zelfde configuratie als een MacBook (chip/werkgeheugen/opslag uit het ERP).
+  if (/^refurbished-(imac|mac-mini)-[a-z0-9-]{1,80}$/.test(c)) return 'mac';
   if (/^refurbished-iphone-[a-z0-9-]{1,80}$/.test(c) || Object.prototype.hasOwnProperty.call(IPHONE_EXTRA, c) || isSamsungCollection(c)) return 'iphone';
   if (isIpadCollection(c)) return 'ipad';
   return '';
