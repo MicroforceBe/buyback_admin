@@ -221,9 +221,9 @@ begin
    event_article:=aid;event_round:=l.round;
    result:=jsonb_build_object('ok',true,'article_id',aid,'sku',l.sku);
   elsif p_command='approve' then
-   -- 4/12 (Olivier): controleverslag optioneel; elke SKU waar geteld (niet geteld = 0) afwijkt van de startvoorraad heeft een opmerking nodig.
+   -- 4/12 (Olivier): controleverslag optioneel; elke SKU waar geteld (niet geteld = 0) afwijkt van de ERP-voorraad bij controle heeft een opmerking nodig.
    if s.status<>'review' or length(note)>1000 or coalesce((p_payload->>'confirmed')::boolean,false) is not true then raise exception 'stock_approval_required'; end if;
-   if exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and coalesce(cl.counted_qty,0)<>coalesce(cl.expected_qty,0) and not exists(select 1 from public.stock_count_events ev where ev.session_id=sid and ev.article_id=cl.article_id and ev.kind='line_note')) then raise exception 'stock_line_notes'; end if;
+   if exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and coalesce(cl.counted_qty,0)<>coalesce(cl.review_qty,0) and not exists(select 1 from public.stock_count_events ev where ev.session_id=sid and ev.article_id=cl.article_id and ev.kind='line_note')) then raise exception 'stock_line_notes'; end if;
    -- 4/12 (Olivier): niet geteld = 0 (met verplichte opmerking als de startvoorraad niet 0 is); alleen een openstaande hertelling blokkeert.
    if exists(select 1 from public.stock_count_lines where session_id=sid and needs_recount) then raise exception 'stock_uncounted'; end if;
    lock table public.erp_articles in share mode;
