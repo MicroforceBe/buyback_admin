@@ -90,7 +90,7 @@ declare
  event_round integer; event_quantity integer; event_serial text; event_article uuid;
 begin
  if sid is null or rid is null or length(coalesce(p_actor,'')) not between 3 and 250 then raise exception 'stock_invalid'; end if;
- if p_command not in ('create','zone','zone_complete','zone_open','zone_claim','scan','undo','zero','resolve','review','recount','reopen','approve','cancel') then raise exception 'stock_invalid'; end if;
+ if p_command not in ('create','zone','zone_complete','zone_open','zone_claim','scan','undo','zero','resolve','review','recount','reopen','approve','cancel','line_note') then raise exception 'stock_invalid'; end if;
  if p_command in ('approve','recount','reopen','cancel','zone_claim') and not coalesce(p_admin,false) then raise exception 'stock_admin_required'; end if;
  perform pg_advisory_xact_lock(hashtextextended('stock-count:'||sid::text,0));
  select * into e from public.stock_count_events where id=rid;
@@ -208,20 +208,30 @@ begin
    if s.status<>'review' or length(note)<5 then raise exception 'stock_review_required'; end if;
    update public.stock_count_sessions set status='active' where id=sid;
    result:=jsonb_build_object('ok',true);
+  elsif p_command='line_note' then
+   -- 4/12 (Olivier): opmerking per SKU tijdens de controle; de laatste opmerking per artikel geldt.
+   if s.status<>'review' then raise exception 'stock_review_required'; end if;
+   if length(note) not between 3 and 500 then raise exception 'stock_line_note'; end if;
+   select * into l from public.stock_count_lines where session_id=sid and article_id=aid;
+   if not found then raise exception 'stock_article_scope'; end if;
+   event_article:=aid;event_round:=l.round;
+   result:=jsonb_build_object('ok',true,'article_id',aid,'sku',l.sku);
   elsif p_command='approve' then
-   if s.status<>'review' or length(note) not between 10 and 1000 or coalesce((p_payload->>'confirmed')::boolean,false) is not true then raise exception 'stock_approval_required'; end if;
+   -- 4/12 (Olivier): controleverslag optioneel; elke SKU waar geteld afwijkt van de startvoorraad heeft een opmerking nodig.
+   if s.status<>'review' or length(note)>1000 or coalesce((p_payload->>'confirmed')::boolean,false) is not true then raise exception 'stock_approval_required'; end if;
+   if exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and cl.counted_qty is not null and cl.counted_qty is distinct from cl.expected_qty and not exists(select 1 from public.stock_count_events ev where ev.session_id=sid and ev.article_id=cl.article_id and ev.kind='line_note')) then raise exception 'stock_line_notes'; end if;
    if exists(select 1 from public.stock_count_lines where session_id=sid and (needs_recount or (s.count_type='full' and counted_qty is null and (expected_qty is null or expected_qty<>0 or review_qty is null or review_qty<>0)))) then raise exception 'stock_uncounted'; end if;
    lock table public.erp_articles in share mode;
    if s.count_type='full' and exists(select 1 from public.erp_article_classified c join public.erp_articles a on a.id=c.id where not a.missing_from_erp and (s.group_id is null or c.article_group_id=s.group_id) and (s.subgroup_id is null or c.article_subgroup_id=s.subgroup_id) and (case s.location when 'gentbrugge' then a.stock_gentbrugge when 'oudenaarde' then a.stock_oudenaarde else a.stock_antwerpen end)>0 and not exists(select 1 from public.stock_count_lines cl where cl.session_id=sid and cl.article_id=c.id)) then raise exception 'stock_scope_changed'; end if;
    if exists(select 1 from public.stock_count_lines cl left join public.erp_articles a on a.id=cl.article_id and not a.missing_from_erp where cl.session_id=sid and cl.counted_qty is not null and (cl.review_missing is distinct from (a.id is null) or cl.review_qty is distinct from case s.location when 'gentbrugge' then a.stock_gentbrugge when 'oudenaarde' then a.stock_oudenaarde else a.stock_antwerpen end)) then raise exception 'stock_erp_changed'; end if;
-   update public.stock_count_sessions set status='approved',approved_at=now(),approved_by=p_actor,approval_note=note where id=sid;
+   update public.stock_count_sessions set status='approved',approved_at=now(),approved_by=p_actor,approval_note=nullif(note,'') where id=sid;
    result:=jsonb_build_object('ok',true);
   elsif p_command='cancel' then
    if length(note)<5 then raise exception 'stock_note_required'; end if;
    update public.stock_count_sessions set status='cancelled',approval_note=note where id=sid;
    result:=jsonb_build_object('ok',true);
   end if;
-  update public.stock_count_sessions set version=version+1 where id=sid and status not in ('approved','cancelled');
+  if p_command<>'line_note' then update public.stock_count_sessions set version=version+1 where id=sid and status not in ('approved','cancelled'); end if;
  end if;
  insert into public.stock_count_events(id,session_id,zone_id,article_id,round,command,kind,quantity,serial,code,reference_event,actor,note,payload_hash,result)
  values(rid,sid,zid,event_article,event_round,p_command,event_kind,event_quantity,event_serial,nullif(code,''),ref,p_actor,nullif(note,''),md5(p_payload::text),result);
