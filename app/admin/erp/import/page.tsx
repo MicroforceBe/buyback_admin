@@ -69,7 +69,7 @@ function parseCapacity(value: string | null) {
 
 async function importErpArticlesAction(formData: FormData) {
   "use server";
-  await requireAccess('erp', 'write', false);
+  await requireAccess('erp', 'write', true);
 
   const csv = String(formData.get("csv") || "").trim();
 
@@ -186,7 +186,7 @@ export default async function ErpImportPage({
     skipped?: string;
   }>;
 }) {
-  await requirePageAccess('erp', false);
+  await requirePageAccess('erp', true);
   const searchParams = await incomingSearchParams;
 
   await requireAdminUser();

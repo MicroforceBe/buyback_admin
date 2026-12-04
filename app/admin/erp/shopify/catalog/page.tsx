@@ -31,7 +31,7 @@ const fixText = (f: Fix) => {
 const fmt = (iso: string) => new Date(iso).toLocaleString('nl-BE', { timeZone: 'Europe/Brussels' });
 
 export default async function CatalogPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const user = await requirePageAccess('erp');
+  const user = await requirePageAccess('erp', true);
   const params = await searchParams;
   const isAdmin = String((user as { role?: string }).role ?? '').toLowerCase() === 'admin';
   const store = (() => { try { return shopifyConfig()?.domain.replace(/\.myshopify\.com$/, '') ?? null; } catch { return null; } })();

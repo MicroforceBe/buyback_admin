@@ -25,7 +25,7 @@ const STATUS: Record<string, string> = { running: 'bezig', succeeded: 'geslaagd'
 const STATUS_CLASS: Record<string, string> = { running: 'bg-sky-100 text-sky-800', succeeded: 'bg-green-100 text-green-800', failed: 'bg-red-100 text-red-800', stopped: 'bg-amber-100 text-amber-800' };
 
 export default async function ShopifySyncPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const user = await requirePageAccess('erp');
+  const user = await requirePageAccess('erp', true);
   const params = await searchParams;
   const isAdmin = String((user as { role?: string }).role ?? '').toLowerCase() === 'admin';
   const configured = (() => { try { return shopifyConfig() !== null; } catch { return false; } })();
