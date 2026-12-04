@@ -198,7 +198,7 @@ begin
    update public.stock_count_sessions set status='review',reviewed_at=now() where id=sid;
    result:=jsonb_build_object('ok',true);
   elsif p_command='recount' then
-   -- 4/12 (Olivier): hertellen door een admin of door wie in deze telling geteld heeft.
+   -- 4/12 (Olivier): hertelling starten door een admin of door wie in deze telling geteld heeft.
    if not coalesce(p_admin,false) and not exists(select 1 from public.stock_count_zones where session_id=sid and assigned_to=p_actor) then raise exception 'stock_admin_required'; end if;
    if s.status<>'review' or length(note)<5 then raise exception 'stock_review_required'; end if;
    select * into l from public.stock_count_lines where session_id=sid and article_id=aid for update;
