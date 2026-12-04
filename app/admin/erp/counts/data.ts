@@ -21,3 +21,7 @@ export async function countScopes(){
  const groups=rows.filter(g=>!g.parent_id).map(g=>({id:g.id,name:g.name,subgroups:rows.filter(s=>s.parent_id===g.id).map(s=>({id:s.id,name:s.name}))}));
  return {groups,counts};
 }
+
+/** 4/12 (Olivier): moment van de laatste voorraadsync uit het ERP (één bestand voor de 3 winkels; elke sync zet updated_at op alle artikelen). */
+export async function lastErpSync():Promise<string|null>{const {data,error}=await supabaseAdmin.from('erp_articles').select('updated_at').eq('missing_from_erp',false).order('updated_at',{ascending:false}).limit(1).maybeSingle();if(error)return null;return data?.updated_at??null;}
+export function minutesAgo(iso:string|null){if(!iso)return null;return Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));}

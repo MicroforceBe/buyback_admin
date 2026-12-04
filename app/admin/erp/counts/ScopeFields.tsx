@@ -10,7 +10,7 @@ export type ScopeCounts=Record<string,Record<string,number>>;
  * 4/12 (Olivier): één keuzelijst "Wat tel je?" in plaats van hoofdgroep + subgroep. Toont per winkel alleen groepen
  * met voorraad, met het aantal SKU's. Een subgroep staat altijd onder zijn eigen hoofdgroep.
  */
-export default function ScopeFields({groups,counts}:{groups:ScopeGroup[];counts:ScopeCounts}){
+export default function ScopeFields({groups,counts,sync}:{groups:ScopeGroup[];counts:ScopeCounts;sync:string|null}){
  const [location,setLocation]=useState('gentbrugge'),[scope,setScope]=useState('all');
  const n=(key:string)=>counts[location]?.[key]??0;
  const options=useMemo(()=>{
@@ -29,6 +29,7 @@ export default function ScopeFields({groups,counts}:{groups:ScopeGroup[];counts:
   <label>Stap 1 · Winkel<select name="location" value={location} onChange={e=>setLocation(e.target.value)}>{Object.entries(countLocations).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
   <label>Stap 2 · Wat ga je tellen?<select value={chosen} onChange={e=>setScope(e.target.value)}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
   <input type="hidden" name="group_id" value={group}/><input type="hidden" name="subgroup_id" value={sub}/>
+  <p className="count-muted" style={{gridColumn:'1/-1'}}>Laatste voorraadsync ERP voor {countLocations[location as keyof typeof countLocations]}: <b>{sync?new Intl.DateTimeFormat('nl-BE',{timeZone:'Europe/Brussels',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(sync)):'onbekend'}</b>. Die voorraad wordt bij de start vastgelegd als verwachte voorraad.</p>
   {chosen!=='all'&&n(chosen)===0&&<p className="count-alert">Deze keuze heeft geen voorraad in deze winkel.</p>}
  </>;
 }
