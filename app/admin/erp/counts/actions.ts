@@ -8,6 +8,11 @@ export async function countCommand(command:string,form:FormData):Promise<CountRe
  const user = await requireAccess('erp','write',adminCountCommands.has(command));
  if(command==='create')await autoName(form,user.email);
  const input=countInput(command,form);if('error' in input)return {ok:false,definitive:true,error:input.error};
+ // 4/12 (Olivier): geen telzones meer in beeld. Elke medewerker krijgt automatisch een eigen zone; bij "Naar controle" worden ze afgerond.
+ try{
+  if((command==='scan'||command==='zero')&&!input.payload.zone_id)input.payload.zone_id=await ownZone(String(input.payload.session_id),user.email,user.role==='admin');
+  if(command==='review')await closeZones(String(input.payload.session_id),user.email,user.role==='admin');
+ }catch{return {ok:false,error:'Opslag kon niet worden bevestigd. Probeer opnieuw.'};}
  // 4/12 (Olivier): per ongeluk een IMEI/SN gescand in plaats van het SKU-label? Stel de SKU voor uit de recepties, of meld "SKU niet gevonden".
  let serialLooking=false;
  if(command==='scan'&&!input.payload.article_id&&!input.payload.serial){
@@ -68,4 +73,29 @@ async function autoName(form:FormData,email:string){
  const d=(t:string)=>nu.find(p=>p.type===t)?.value??'';
  if(!String(form.get('title')||'').trim())form.set('title',`${label} ${wat} ${d('day')}-${d('month')}-${d('year')} ${d('hour')}:${d('minute')}`.slice(0,150));
  if(!String(form.get('zone')||'').trim()){const first=(email.split('@')[0]||'').split(/[._+-]/)[0]||'Zone 1';form.set('zone',first.charAt(0).toLocaleUpperCase('nl-BE')+first.slice(1).toLocaleLowerCase('nl-BE'));}
+}
+
+async function rpc(actor:string,admin:boolean,command:string,payload:Record<string,unknown>){
+ const {data,error}=await supabaseAdmin.rpc('stock_count_command',{p_actor:actor,p_admin:admin,p_command:command,p_payload:{...payload,request_id:crypto.randomUUID()}});
+ if(error)throw Error(error.message);return data as CountResult;
+}
+/** Eigen telzone van deze medewerker in de telling: bestaande open zone, een afgeronde heropenen, of een nieuwe met de voornaam. */
+async function ownZone(sessionId:string,email:string,admin:boolean):Promise<string>{
+ const {data,error}=await supabaseAdmin.from('stock_count_zones').select('id,status').eq('session_id',sessionId).eq('assigned_to',email).order('created_at');
+ if(error)throw Error('zones');
+ const open=data?.find(z=>z.status==='open');if(open)return open.id;
+ if(data?.length){await rpc(email,admin,'zone_open',{session_id:sessionId,zone_id:data[0].id});return data[0].id;}
+ const first=(email.split('@')[0]||'').split(/[._+-]/)[0]||'Medewerker';
+ const name=first.charAt(0).toLocaleUpperCase('nl-BE')+first.slice(1).toLocaleLowerCase('nl-BE');
+ for(const n of [name,name+' ('+email.split('@')[0]+')']){try{const r=await rpc(email,admin,'zone',{session_id:sessionId,name:n.slice(0,100)});if(r?.zone_id)return r.zone_id;}catch(e){if(!/23505|duplicate|stock_zone/.test(String((e as Error).message)))throw e;}}
+ throw Error('zone');
+}
+/** Bij "Naar controle": eigen open zones afronden; een admin rondt ook die van collega's af (overnemen en afronden). */
+async function closeZones(sessionId:string,email:string,admin:boolean){
+ const {data,error}=await supabaseAdmin.from('stock_count_zones').select('id,assigned_to').eq('session_id',sessionId).eq('status','open');
+ if(error)throw Error('zones');
+ for(const z of data??[]){
+  if(z.assigned_to!==email){if(!admin)continue;await rpc(email,true,'zone_claim',{session_id:sessionId,zone_id:z.id,note:'Automatisch afgerond bij Naar controle.'});}
+  await rpc(email,admin,'zone_complete',{session_id:sessionId,zone_id:z.id});
+ }
 }
