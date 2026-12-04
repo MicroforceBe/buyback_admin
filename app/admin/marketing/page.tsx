@@ -51,7 +51,7 @@ function MetricTile({ m, href }: { m: Metric; href: string }) {
 }
 
 export default async function MarketingPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const user = await requirePageAccess('erp');
+  const user = await requirePageAccess('erp', true);
   const params = await searchParams;
   const isAdmin = String((user as { role?: string }).role ?? '').toLowerCase() === 'admin';
   const [{ data: productReports }, { data: collectionReports }] = await Promise.all([

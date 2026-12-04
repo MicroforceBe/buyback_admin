@@ -16,7 +16,7 @@ async function mutate(command: string, data: Record<string, unknown>, actor: str
   return uuid(result);
 }
 export async function createSupplierRma(form: FormData) {
-  const user = await requireAccess('rma_supplier', 'write', false);
+  const user = await requireAccess('rma_supplier','write',true);
   let caseId: string;
   try {
     const ids = [...new Set(form.getAll('item_ids').map(uuid))];
@@ -31,7 +31,7 @@ export async function createSupplierRma(form: FormData) {
   redirect('/admin/refurb/rma/' + caseId);
 }
 export async function updateSupplierRmaCase(form: FormData) {
-  const user = await requireAccess('rma_supplier', 'write', false);
+  const user = await requireAccess('rma_supplier','write',true);
   let id: string;
   try {
     id = uuid(form.get('case_id'));
@@ -50,7 +50,7 @@ export async function updateSupplierRmaCase(form: FormData) {
   redirect('/admin/refurb/rma/' + id + '?saved=1');
 }
 export async function updateSupplierRmaItem(form: FormData) {
-  const user = await requireAccess('rma_supplier','finance',false);
+  const user = await requireAccess('rma_supplier','finance',true);
   let id: string;
   try {
     id = uuid(form.get('case_id'));
@@ -60,7 +60,7 @@ export async function updateSupplierRmaItem(form: FormData) {
   redirect('/admin/refurb/rma/' + id + '?saved=1');
 }
 export async function addSupplierRmaItems(form: FormData) {
-  const user = await requireAccess('rma_supplier', 'write', false);
+  const user = await requireAccess('rma_supplier','write',true);
   let id: string;
   try {
     id = uuid(form.get('case_id'));
@@ -73,8 +73,8 @@ export async function addSupplierRmaItems(form: FormData) {
 }
 
 export async function createReceptionSupplierRma(form: FormData) {
-  const user = await requireAccess('rma_supplier', 'write', false);
-  if(form.get('use_purchase_price')==='1')await requireAccess('rma_supplier','finance',false);
+  const user = await requireAccess('rma_supplier','write',true);
+  if(form.get('use_purchase_price')==='1')await requireAccess('rma_supplier','finance',true);
   let id: string;
   try {
     const receptionId = uuid(form.get('reception_id'));
@@ -90,8 +90,8 @@ export async function createReceptionSupplierRma(form: FormData) {
 }
 
 export async function registerLateReceptionRma(form: FormData) {
-  const user = await requireAccess('rma_supplier', 'write', false);
-  if(form.get('use_purchase_price')==='1')await requireAccess('rma_supplier','finance',false);
+  const user = await requireAccess('rma_supplier','write',true);
+  if(form.get('use_purchase_price')==='1')await requireAccess('rma_supplier','finance',true);
   await requireAccess('refurb','write',false);
   let id: string;
   try {
@@ -108,7 +108,7 @@ export async function registerLateReceptionRma(form: FormData) {
 }
 
 export async function copySupplierRmaExpected(form: FormData) {
-  const user = await requireAccess('rma_supplier','finance',false);
+  const user = await requireAccess('rma_supplier','finance',true);
   let id: string;
   try {
     id=uuid(form.get('case_id'));
@@ -121,7 +121,7 @@ export async function copySupplierRmaExpected(form: FormData) {
   redirect('/admin/refurb/rma/'+id+'?saved=1');
 }
 export async function finalizeSupplierRma(form: FormData) {
-  const user = await requireAccess('rma_supplier', 'finalize', false);
+  const user = await requireAccess('rma_supplier','finalize',true);
   let id: string;
   try {
     id=uuid(form.get('case_id'));
@@ -160,21 +160,21 @@ async function resolveItem(form:FormData,command:'decision'|'custody'|'repair',a
  redirect('/admin/refurb/rma/'+id+'?saved=1');
 }
 export async function updateSupplierRmaDecision(form:FormData){
- const user = await requireAccess('rma_supplier','finance',false);
+ const user = await requireAccess('rma_supplier','finance',true);
  return resolveItem(form,'decision',user.email);
 }
 export async function updateSupplierRmaCustody(form:FormData){
- const user = await requireAccess('rma_supplier','write',false);
+ const user = await requireAccess('rma_supplier','write',true);
  return resolveItem(form,'custody',user.email);
 }
 export async function updateSupplierRmaRepair(form:FormData){
- const user = await requireAccess('rma_supplier','write',false);
+ const user = await requireAccess('rma_supplier','write',true);
  return resolveItem(form,'repair',user.email);
 }
 
 
 export async function bulkSupplierRma(form:FormData){
- const user = await requireAccess('rma_supplier','finance',false);
+ const user = await requireAccess('rma_supplier','finance',true);
  let id:string|undefined;
  try{
   id=uuid(form.get('case_id'));
@@ -199,7 +199,7 @@ export async function bulkSupplierRma(form:FormData){
 }
 
 export async function bulkSupplierRmaCustody(form:FormData){
- const user = await requireAccess('rma_supplier','write',false);
+ const user = await requireAccess('rma_supplier','write',true);
  let id:string|undefined;
  try{
   id=uuid(form.get('case_id'));

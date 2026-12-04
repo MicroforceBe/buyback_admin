@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 type Row = { key: string; titles: Set<string>; skus: number; stock: number };
 
 export default async function GtinPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const user = await requirePageAccess('erp');
+  const user = await requirePageAccess('erp', true);
   const params = await searchParams;
   const isAdmin = String((user as { role?: string }).role ?? '').toLowerCase() === 'admin';
   const models = new Map<string, Row>();
