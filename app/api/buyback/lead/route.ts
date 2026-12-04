@@ -1,4 +1,5 @@
 // app/api/buyback/lead/route.ts
+import { cleanAttribution, deriveChannel } from '@/lib/leadAttribution';
 import { NextResponse } from 'next/server';
 import { verifyLeadPrice, LeadPriceError } from '@/lib/verifyLeadPrice';
 import { createClient } from '@supabase/supabase-js';
@@ -108,7 +109,12 @@ export async function POST(req: Request) {
 
     // taal van de klant (tool): nl, fr of en
     language: rawLanguage = null,
+
+    // herkomst (Olivier 3/12): eerste en laatste bezoek, automatisch bijgehouden door het formulier
+    attribution: rawAttribution = null,
   } = body || {};
+  const attribution = cleanAttribution(rawAttribution);
+  const channel = deriveChannel(attribution, null);
   const language = ['nl', 'fr', 'en'].includes(String(rawLanguage || '').slice(0, 2).toLowerCase())
     ? String(rawLanguage).slice(0, 2).toLowerCase()
     : 'nl';
@@ -195,6 +201,8 @@ export async function POST(req: Request) {
       idempotency_key,
       questions_answers_html, // Safe summary from the verified catalog labels.
       language,
+      attribution,
+      channel,
     }])
     .select('id, order_code, email')
     .single();

@@ -1,3 +1,4 @@
+import { CHANNEL_LABEL } from "@/lib/leadAttribution";
 import { requirePageAccess } from '@/lib/security/access';
 // app/admin/leads/analytics/page.tsx
 
@@ -39,6 +40,7 @@ export type AnalyticsLead = {
   last_name: string | null;
   email: string | null;
   status_history: any[] | null;
+  channel?: string | null;
 };
 
 function toIsoDate(d: Date) {
@@ -126,6 +128,7 @@ async function getLeads(from: string, to: string): Promise<AnalyticsLead[]> {
         "last_name",
         "email",
         "status_history",
+        "channel",
       ].join(",")
     )
     .order("created_at", { ascending: false })
@@ -179,15 +182,56 @@ export default async function LeadsAnalyticsPage({
   ]);
 
   return (
-    <AnalyticsClient
-      leads={leads}
-      previousLeads={previousLeads}
-      from={from}
-      to={to}
-      preset={preset}
-      previousFrom={previousFrom}
-      previousTo={previousTo}
-    />
+    <>
+      <AnalyticsClient
+        leads={leads}
+        previousLeads={previousLeads}
+        from={from}
+        to={to}
+        preset={preset}
+        previousFrom={previousFrom}
+        previousTo={previousTo}
+      />
+      <LeadChannels leads={leads} />
+    </>
+  );
+}
+
+// Herkomst per kanaal (Olivier 3/12): leads, afgerond en uitbetaald bedrag per kanaal in de gekozen periode.
+function LeadChannels({ leads }: { leads: AnalyticsLead[] }) {
+  const rows = new Map<string, { leads: number; done: number; cancelled: number; cents: number }>();
+  for (const l of leads) {
+    const k = l.channel || "unknown";
+    const r = rows.get(k) || { leads: 0, done: 0, cancelled: 0, cents: 0 };
+    r.leads += 1;
+    if (l.status === "done") { r.done += 1; r.cents += (l.wants_voucher ? l.final_price_with_voucher_cents : l.final_price_cents) ?? l.final_price_cents ?? 0; }
+    if (l.status === "cancelled") r.cancelled += 1;
+    rows.set(k, r);
+  }
+  const list = [...rows.entries()].sort((a, b) => b[1].leads - a[1].leads);
+  const eur = (c: number) => `€${Math.round(c / 100).toLocaleString("nl-BE")}`;
+  return (
+    <section className="mx-auto mt-6 max-w-6xl rounded-3xl border bg-white p-5 shadow-sm">
+      <h2 className="text-lg font-semibold">Herkomst van de leads</h2>
+      <p className="mt-1 text-xs text-slate-500">
+        Kanaal = laatste bezoek met een herkenbare bron (UTM, klik-ID of vorige website), anders het eerste bezoek. Leads van voor 3 december 2026 hebben geen herkomst en staan onder Onbekend.
+      </p>
+      <table className="mt-3 w-full text-sm">
+        <thead><tr className="text-left text-slate-500"><th className="py-1">Kanaal</th><th className="py-1 text-right">Leads</th><th className="py-1 text-right">Afgerond</th><th className="py-1 text-right">Van lead naar aankoop</th><th className="py-1 text-right">Geannuleerd</th><th className="py-1 text-right">Uitbetaald</th></tr></thead>
+        <tbody>
+          {list.map(([k, r]) => (
+            <tr key={k} className="border-t">
+              <td className="py-1">{CHANNEL_LABEL[k] ?? k}</td>
+              <td className="py-1 text-right">{r.leads}</td>
+              <td className="py-1 text-right">{r.done}</td>
+              <td className="py-1 text-right">{r.leads ? Math.round((r.done / r.leads) * 100) : 0} %</td>
+              <td className="py-1 text-right">{r.cancelled}</td>
+              <td className="py-1 text-right">{eur(r.cents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
