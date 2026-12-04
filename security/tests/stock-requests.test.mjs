@@ -50,6 +50,10 @@ test('configuratie komt uit de ERP-velden, nooit uit de handle', async () => {
   assert.equal(e.erpSize('500 GB'), '500GB');
   const { deviceConfig, collectionKind } = await core();
   assert.equal(collectionKind('refurbished-macbook-air-13-m2'), 'mac');
+  assert.equal(collectionKind('refurbished-imac-24-m4'), 'mac');
+  assert.equal(collectionKind('refurbished-mac-mini-m4'), 'mac');
+  assert.equal(collectionKind('refurbished-imac'), '');
+  assert.equal(collectionKind('microforce-mac-mini'), '');
   assert.equal(collectionKind('samsung-s24'), 'iphone');
   assert.equal(collectionKind('ipad-pro-2021-129'), 'ipad');
   assert.equal(deviceConfig('ipad', undefined), '');
