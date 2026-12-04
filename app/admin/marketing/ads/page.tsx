@@ -27,7 +27,7 @@ function Card({ title, note, error, children }: { title: string; note?: string; 
 }
 
 export default async function AdsPage() {
-  const user = await requirePageAccess('erp');
+  const user = await requirePageAccess('erp', true);
   const isAdmin = String((user as { role?: string }).role ?? '').toLowerCase() === 'admin';
   const a = await loadAds();
 

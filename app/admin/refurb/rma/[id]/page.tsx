@@ -16,7 +16,7 @@ const inputMoney=(cents:number|null)=>cents==null?'':(cents/100).toFixed(2);
 const cell='border-b px-3 py-2';
 const dateTime=(value:string)=><LocalDate value={value} withTime timeZone="Europe/Brussels"/>;
 export default async function SupplierRmaDetail({params,searchParams}:{params:Promise<{id:string}>;searchParams?:Promise<{saved?:string;msg?:string;item?:string}>}){
-  const user=await requirePageAccess('rma_supplier',false);
+  const user=await requirePageAccess('rma_supplier',true);
   const canWrite=hasPermission(user,'rma_supplier','write'),canFinance=hasPermission(user,'rma_supplier','finance'),canFinalize=hasPermission(user,'rma_supplier','finalize');
   const {id}=await params,query=await searchParams;
   let data;try{data=await loadSupplierRmaData();}catch{return <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-4">RMA-gegevens konden niet volledig geladen worden. Vernieuw de pagina.</p>;}

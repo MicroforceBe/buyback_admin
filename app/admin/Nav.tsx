@@ -57,7 +57,7 @@ const items: Item[] = [
     permKey: "refurb",
   },
 
-  {href:"/admin/refurb/rma",label:"RMA Supplier",icon:"rma",permKey:"rma_supplier"},
+  {href:"/admin/refurb/rma",label:"RMA Supplier",icon:"rma",permKey:"rma_supplier",adminOnly:true},
   {
     href: "/admin/diagnostics",
     label: "Diagnostics",
@@ -73,7 +73,7 @@ const items: Item[] = [
     permKey: "erp",
   },
 
-  { href: "/admin/marketing", label: "Marketing", icon: "marketing", permKey: "erp" },
+  { href: "/admin/marketing", label: "Marketing", icon: "marketing", permKey: "erp", adminOnly: true },
 
   {
     href: "/admin/catalog",

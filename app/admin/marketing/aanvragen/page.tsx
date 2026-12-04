@@ -11,7 +11,7 @@ const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('nl-
 const STATUS: Record<string, string> = { open: 'open', notified: 'verwittigd', unsubscribed: 'uitgeschreven', expired: 'verlopen' };
 
 export default async function AanvragenPage() {
-  const user = await requirePageAccess('erp');
+  const user = await requirePageAccess('erp', true);
   const isAdmin = String((user as { role?: string }).role ?? '').toLowerCase() === 'admin';
   const { data, error } = await supabaseAdmin.from('shop_stock_requests')
     .select('collection_handle,config_key,grades,status,created_at,notified_at').order('created_at', { ascending: false }).limit(5000);
