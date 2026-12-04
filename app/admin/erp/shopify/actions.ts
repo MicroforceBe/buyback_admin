@@ -29,7 +29,7 @@ export async function saveSettingsAction(formData: FormData) {
 }
 
 export async function stopAction() {
-  const user = await requireAccess('erp', 'write', false);
+  const user = await requireAccess('erp', 'write', true);
   // Compare-and-swap on the version, retried, so every successful stop advances the version and
   // invalidates settings forms rendered before it. Only reported once the row really says 'off'.
   let stopped = false;

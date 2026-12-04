@@ -19,7 +19,7 @@ export const maxDuration = 300;
 
 async function syncErpAction() {
   "use server";
-  await requireAccess('erp', 'write', false);
+  await requireAccess('erp', 'write', true);
 
   let redirectUrl = "";
 
@@ -48,7 +48,7 @@ async function syncErpAction() {
 
 async function checkMissingAction() {
   "use server";
-  await requireAccess('erp', 'write', false);
+  await requireAccess('erp', 'write', true);
 
   let redirectUrl = "";
 
@@ -78,7 +78,7 @@ async function checkMissingAction() {
 
 async function markMissingInactiveAction() {
   "use server";
-  await requireAccess('erp', 'write', false);
+  await requireAccess('erp', 'write', true);
 
   let redirectUrl = "";
 
@@ -123,7 +123,7 @@ export default async function ErpSyncPage({
     missingPreview?: string;
   }>;
 }) {
-  await requirePageAccess('erp', false);
+  await requirePageAccess('erp', true);
   const searchParams = await incomingSearchParams;
 
   const success = searchParams?.success === "1";
