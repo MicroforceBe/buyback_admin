@@ -149,6 +149,8 @@ begin
      select * into l from public.stock_count_lines where session_id=sid and article_id=aid for update;
      if not found then raise exception 'stock_article_scope'; end if;
      if l.round<>s.active_round then raise exception 'stock_recount_scope'; end if;
+     -- 4/12 (Olivier): vier-ogenprincipe. In een hertelronde telt iemand anders dan wie die SKU eerder telde (admin mag altijd).
+     if l.round>1 and not coalesce(p_admin,false) and exists(select 1 from public.stock_count_events where session_id=sid and article_id=aid and kind in ('scan','zero') and actor=p_actor and round<l.round) then raise exception 'stock_recount_other'; end if;
      event_article:=aid;event_round:=l.round;
      if p_command='scan' then
       qty:=(p_payload->>'quantity')::integer;
