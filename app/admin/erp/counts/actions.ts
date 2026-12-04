@@ -11,7 +11,8 @@ export async function countCommand(command:string,form:FormData):Promise<CountRe
  // 4/12 (Olivier): geen telzones meer in beeld. Elke medewerker krijgt automatisch een eigen zone; bij "Naar controle" worden ze afgerond.
  try{
   if((command==='scan'||command==='zero')&&!input.payload.zone_id)input.payload.zone_id=await ownZone(String(input.payload.session_id),user.email,user.role==='admin');
-  if(command==='review')await closeZones(String(input.payload.session_id),user.email,user.role==='admin');
+  // Elke zone-afronding verhoogt de versie van de telling: neem die mee, anders weigert Naar controle met "intussen gewijzigd".
+  if(command==='review')input.payload.version=Number(input.payload.version)+await closeZones(String(input.payload.session_id),user.email,user.role==='admin');
  }catch{return {ok:false,error:'Opslag kon niet worden bevestigd. Probeer opnieuw.'};}
  // 4/12 (Olivier): per ongeluk een IMEI/SN gescand in plaats van het SKU-label? Stel de SKU voor uit de recepties, of meld "SKU niet gevonden".
  let serialLooking=false;
@@ -91,11 +92,13 @@ async function ownZone(sessionId:string,email:string,admin:boolean):Promise<stri
  throw Error('zone');
 }
 /** Bij "Naar controle": eigen open zones afronden; een admin rondt ook die van collega's af (overnemen en afronden). */
-async function closeZones(sessionId:string,email:string,admin:boolean){
+async function closeZones(sessionId:string,email:string,admin:boolean):Promise<number>{
+ let n=0;
  const {data,error}=await supabaseAdmin.from('stock_count_zones').select('id,assigned_to').eq('session_id',sessionId).eq('status','open');
  if(error)throw Error('zones');
  for(const z of data??[]){
-  if(z.assigned_to!==email){if(!admin)continue;await rpc(email,true,'zone_claim',{session_id:sessionId,zone_id:z.id,note:'Automatisch afgerond bij Naar controle.'});}
-  await rpc(email,admin,'zone_complete',{session_id:sessionId,zone_id:z.id});
+  if(z.assigned_to!==email){if(!admin)continue;await rpc(email,true,'zone_claim',{session_id:sessionId,zone_id:z.id,note:'Automatisch afgerond bij Naar controle.'});n++;}
+  await rpc(email,admin,'zone_complete',{session_id:sessionId,zone_id:z.id});n++;
  }
+ return n;
 }
