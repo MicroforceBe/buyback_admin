@@ -29,7 +29,9 @@ export default async function CountPage({params,searchParams}:{params:Promise<{i
  const required=(l:CountLine)=>l.needs_recount;
  const needsReview=(l:CountLine)=>required(l)||dv(l)!==0||!active&&(l.review_missing||l.review_qty!==l.expected_qty);
  const requiredCount=lines.filter(required).length,missingNotes=lines.filter(l=>needsLineNote(l)&&!notes[l.article_id]).length;
- const filtered=lines.filter(l=>q.split(/\s+/).filter(Boolean).every(w=>[l.sku,l.title,l.model].filter(Boolean).join(' ').toLocaleLowerCase('nl-BE').includes(w))).filter(l=>view==='review'&&expected?needsReview(l):view==='counted'?l.counted_qty!==null:view==='untouched'?l.counted_qty===null:view==='differences'&&expected?dv(l)!==0:true);
+ // 5/12 (Olivier): alleen SKU's die met deze telling te maken hebben (voorraad bij start of controle, gescand of herteld). De andere blijven scanbaar, maar staan niet in de lijst.
+ const relevant=(l:CountLine)=>(l.expected_qty??0)!==0||(l.review_qty??0)!==0||l.counted_qty!==null||l.needs_recount||l.round>1;
+ const filtered=lines.filter(relevant).filter(l=>q.split(/\s+/).filter(Boolean).every(w=>[l.sku,l.title,l.model].filter(Boolean).join(' ').toLocaleLowerCase('nl-BE').includes(w))).filter(l=>view==='review'&&expected?needsReview(l):view==='counted'?l.counted_qty!==null:view==='untouched'?l.counted_qty===null:view==='differences'&&expected?dv(l)!==0:true);
  // 4/12 (Olivier): bij de controle de verschillen (rood) bovenaan, daarna de rest.
  if(expected&&!active)filtered.sort((a,b)=>Number(dv(b)!==0)-Number(dv(a)!==0)||Math.abs(dv(b))-Math.abs(dv(a))||a.sku.localeCompare(b.sku));
  const pages=Math.max(1,Math.ceil(filtered.length/50)),page=Math.min(pages,Number.isSafeInteger(n)&&n>0?n:1),shown=filtered.slice((page-1)*50,page*50);
