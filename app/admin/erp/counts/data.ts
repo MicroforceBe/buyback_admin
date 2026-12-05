@@ -37,12 +37,12 @@ async function roundCounts(id:string){
  return out;
 }
 
-export type RecountInfo={requested?:{actor:string;note:string|null;at:string};released?:{actor:string;note:string|null;at:string;round:number|null}};
+export type RecountInfo={requested?:{actor:string;note:string|null;at:string};released?:{actor:string;note:string|null;at:string;round:number|null;owner:string|null}};
 /** 5/12 (Olivier): gevraagde en vrijgegeven hertellingen per artikel. Een vraag is open zolang er nadien geen vrijgave kwam. */
 async function recountInfo(id:string){
  const out:Record<string,RecountInfo>={};
  const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,kind,actor,note,round,created_at').eq('session_id',id).in('kind',['recount_request','recount']).order('created_at').order('id').limit(5000);
  if(error)throw Error('De telling kon niet volledig worden geladen.');
- for(const e of data??[]){if(!e.article_id)continue;const r=out[e.article_id]??={};if(e.kind==='recount_request')r.requested={actor:e.actor,note:e.note,at:e.created_at};else{r.released={actor:e.actor,note:e.note,at:e.created_at,round:e.round};delete r.requested;}}
+ for(const e of data??[]){if(!e.article_id)continue;const r=out[e.article_id]??={};if(e.kind==='recount_request')r.requested={actor:e.actor,note:e.note,at:e.created_at};else{r.released={actor:e.actor,note:e.note,at:e.created_at,round:e.round,owner:r.requested?.actor??null};delete r.requested;}}
  return out;
 }
