@@ -7,6 +7,8 @@ import {uuidPattern} from '@/lib/erpArticleProfile';
 export async function countCommand(command:string,form:FormData):Promise<CountResult>{
  const user = await requireAccess('erp','write',adminCountCommands.has(command));
  if(command==='create')await autoName(form,user.email);
+ // 5/12 (Olivier): admin geeft alle gevraagde hertellingen in één keer vrij.
+ if(command==='recount_all')return releaseAll(String(form.get('session_id')||''),user.email,user.role==='admin');
  const input=countInput(command,form);if('error' in input)return {ok:false,definitive:true,error:input.error};
  // 4/12 (Olivier): geen telzones meer in beeld. Elke medewerker krijgt automatisch een eigen zone; bij "Naar controle" worden ze afgerond.
  try{
@@ -101,4 +103,21 @@ async function closeZones(sessionId:string,email:string,admin:boolean):Promise<n
   await rpc(email,admin,'zone_complete',{session_id:sessionId,zone_id:z.id});n++;
  }
  return n;
+}
+
+async function releaseAll(sessionId:string,email:string,admin:boolean):Promise<CountResult>{
+ if(!admin)return {ok:false,definitive:true,error:'Alleen een admin kan hertellingen vrijgeven.'};
+ if(!uuidPattern.test(sessionId))return {ok:false,definitive:true,error:'Ongeldige telling.'};
+ try{
+  const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,kind,note').eq('session_id',sessionId).in('kind',['recount_request','recount']).order('created_at').order('id').limit(5000);
+  if(error)throw Error('lezen');
+  const open=new Map<string,string>();for(const e of data??[]){if(!e.article_id)continue;if(e.kind==='recount_request')open.set(e.article_id,e.note||'');else open.delete(e.article_id);}
+  let n=0;
+  for(const [article,note] of open){
+   const {data:s}=await supabaseAdmin.from('stock_count_sessions').select('version').eq('id',sessionId).single();
+   await rpc(email,true,'recount',{session_id:sessionId,version:s?.version,article_id:article,note:('Vrijgegeven: '+(note||'gevraagde hertelling')).slice(0,1000)});n++;
+  }
+  revalidatePath('/admin/erp/counts/'+sessionId);
+  return {ok:true,released:n} as CountResult;
+ }catch(e){return {ok:false,error:countError((e as Error).message)};}
 }
