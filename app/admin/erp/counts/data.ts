@@ -3,7 +3,7 @@ import {supabaseAdmin} from '@/lib/supabaseAdmin';
 import type {CountLine,LineNote} from '@/lib/stockCounts';
 async function rows(table:string,columns:string,id:string){const all:any[]=[];for(let start=0;;start+=500){const {data,error}=await supabaseAdmin.from(table).select(columns).eq('session_id',id).order(table==='stock_count_lines'?'sku':'id').range(start,start+499);if(error)throw Error('De telling kon niet volledig worden geladen.');all.push(...(data??[]));if(!data||data.length<500)return all;}}
 export async function countSessions(page:number,location:string,status:string){let q=supabaseAdmin.from('stock_count_sessions').select('*',{count:'exact'});if(['gentbrugge','oudenaarde','antwerpen'].includes(location))q=q.eq('location',location);if(['active','review','approved','cancelled'].includes(status))q=q.eq('status',status);else q=q.neq('status','cancelled');/* 4/12 (Olivier): geannuleerde tellingen niet in de lijst, wel via de filter Geannuleerd. */const {data,error,count}=await q.order('created_at',{ascending:false}).order('id').range((page-1)*25,page*25-1);if(error)throw Error('Tellingen konden niet worden geladen.');return {sessions:data??[],count:count??0};}
-export async function countDetail(id:string){const [s,lines,zones,issues,events]=await Promise.all([supabaseAdmin.from('stock_count_sessions').select('*').eq('id',id).maybeSingle(),rows('stock_count_lines','article_id,sku,ean,title,group_name,subgroup_name,model,expected_qty,counted_qty,round,needs_recount,review_qty,review_missing',id),rows('stock_count_zones','id,name,assigned_to,status,scan_count',id),rows('stock_count_open_issues','id,code,actor,zone_id,created_at',id),supabaseAdmin.from('stock_count_events').select('id,kind,actor,created_at,note,quantity,serial,code,article_id,round,result').eq('session_id',id).order('created_at',{ascending:false}).limit(40)]);if(s.error||events.error)throw Error('De telling kon niet volledig worden geladen.');return {session:s.data,lines:lines as CountLine[],zones,issues,events:events.data??[],notes:await lineNotes(id),rounds:await roundCounts(id),recounts:await recountInfo(id)};}
+export async function countDetail(id:string){const [s,lines,zones,issues,events]=await Promise.all([supabaseAdmin.from('stock_count_sessions').select('*').eq('id',id).maybeSingle(),rows('stock_count_lines','article_id,sku,ean,title,group_name,subgroup_name,model,expected_qty,counted_qty,round,needs_recount,review_qty,review_missing',id),rows('stock_count_zones','id,name,assigned_to,status,scan_count',id),rows('stock_count_open_issues','id,code,actor,zone_id,created_at',id),supabaseAdmin.from('stock_count_events').select('id,kind,actor,created_at,note,quantity,serial,code,article_id,round,result').eq('session_id',id).order('created_at',{ascending:false}).limit(40)]);if(s.error||events.error)throw Error('De telling kon niet volledig worden geladen.');return {session:s.data,lines:lines as CountLine[],zones,issues,events:events.data??[],notes:await lineNotes(id),rounds:await roundCounts(id),recounts:await recountInfo(id),serialFlags:await serialFlags(id)};}
 /** Laatste opmerking per artikel (gebeurtenissen van soort line_note, 4/12). */
 async function lineNotes(id:string){const notes:Record<string,LineNote>={};for(let start=0;;start+=1000){const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,note,actor,created_at').eq('session_id',id).eq('kind','line_note').order('created_at').order('id').range(start,start+999);if(error)throw Error('De telling kon niet volledig worden geladen.');for(const r of data??[])if(r.article_id&&r.note)notes[r.article_id]={note:r.note,actor:r.actor,created_at:r.created_at};if(!data||data.length<1000)return notes;}}
 
@@ -37,12 +37,23 @@ async function roundCounts(id:string){
  return out;
 }
 
-export type RecountInfo={requested?:{actor:string;note:string|null;at:string};released?:{actor:string;note:string|null;at:string;round:number|null}};
+export type RecountInfo={requested?:{actor:string;note:string|null;at:string};released?:{actor:string;note:string|null;at:string;round:number|null;owner:string|null}};
 /** 5/12 (Olivier): gevraagde en vrijgegeven hertellingen per artikel. Een vraag is open zolang er nadien geen vrijgave kwam. */
 async function recountInfo(id:string){
  const out:Record<string,RecountInfo>={};
  const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,kind,actor,note,round,created_at').eq('session_id',id).in('kind',['recount_request','recount']).order('created_at').order('id').limit(5000);
  if(error)throw Error('De telling kon niet volledig worden geladen.');
- for(const e of data??[]){if(!e.article_id)continue;const r=out[e.article_id]??={};if(e.kind==='recount_request')r.requested={actor:e.actor,note:e.note,at:e.created_at};else{r.released={actor:e.actor,note:e.note,at:e.created_at,round:e.round};delete r.requested;}}
+ for(const e of data??[]){if(!e.article_id)continue;const r=out[e.article_id]??={};if(e.kind==='recount_request')r.requested={actor:e.actor,note:e.note,at:e.created_at};else{r.released={actor:e.actor,note:e.note,at:e.created_at,round:e.round,owner:r.requested?.actor??e.actor};delete r.requested;}}
+ return out;
+}
+
+/** 5/12 (Olivier): scans in een hertelling met een IMEI/SN dat niet bij de SKU hoort, die nog niet door een admin beoordeeld zijn. */
+async function serialFlags(id:string){
+ const out:Record<string,string[]>={};
+ const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,kind,note,result,created_at').eq('session_id',id).in('kind',['scan','line_note']).order('created_at').order('id').limit(10000);
+ if(error)throw Error('De telling kon niet volledig worden geladen.');
+ for(const e of data??[]){if(!e.article_id)continue;
+  if(e.kind==='scan'&&typeof e.note==='string'&&e.note.startsWith('SN-controle:'))(out[e.article_id]??=[]).push(e.note.replace('SN-controle: ',''));
+  else if(e.kind==='line_note'&&(e.result as any)?.admin===true)delete out[e.article_id];}
  return out;
 }
