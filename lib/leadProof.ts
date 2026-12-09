@@ -75,15 +75,48 @@ const MAIL: Record<ProofLang, { subject: (o: string) => string; hi: (n: string) 
   },
 };
 
-export async function sendProofRequestMail(lead: { email: string | null; first_name: string | null; order_code: string | null; language: string | null }, token: string) {
+type ProofMailLead = {
+  email: string | null; first_name: string | null; order_code: string | null; language: string | null;
+  model?: string | null; variant?: string | null; capacity_gb?: number | null;
+  final_price_cents?: number | null; final_price_with_voucher_cents?: number | null; wants_voucher?: boolean | null;
+};
+
+const euro = (cents: number | null | undefined, lang: ProofLang) =>
+  cents == null ? '' : new Intl.NumberFormat(lang === 'fr' ? 'fr-BE' : lang === 'en' ? 'en-GB' : 'nl-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
+
+// Olivier 9/12: zelfde huisstijl als de andere buyback-mails, via template 'proof_request' in buyback_email_templates.
+async function renderProofMail(lead: ProofMailLead, url: string) {
+  const lang = proofLang(lead.language);
+  let { data: tpl } = await supabaseAdmin.from('buyback_email_templates').select('subject,body_html').eq('key', 'proof_request').eq('language', lang).maybeSingle();
+  if (!tpl && lang !== 'nl') ({ data: tpl } = await supabaseAdmin.from('buyback_email_templates').select('subject,body_html').eq('key', 'proof_request').eq('language', 'nl').maybeSingle());
+  if (!tpl?.body_html) return null;
+  const { data: brand } = await supabaseAdmin.from('buyback_settings').select('logo_url').eq('id', 1).maybeSingle();
+  const cents = lead.wants_voucher && typeof lead.final_price_with_voucher_cents === 'number' ? lead.final_price_with_voucher_cents : lead.final_price_cents ?? null;
+  const vars: Record<string, string> = {
+    order_code: esc(lead.order_code ?? ''),
+    first_name: esc((lead.first_name ?? '').trim()),
+    model: esc(lead.model ?? ''),
+    device_label: esc([lead.model, lead.variant, lead.capacity_gb ? `${lead.capacity_gb} GB` : null].filter(Boolean).join(' ')),
+    final_price: esc(euro(cents, lang)),
+    logo_url: esc(String(brand?.logo_url || 'https://cdn.shopify.com/s/files/1/0773/4293/3324/files/microforce-logo-2022-72dpi-250X50.png?v=1694941598')),
+    proof_url: esc(url),
+    valid_days: String(PROOF_VALID_DAYS),
+  };
+  const fill = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => vars[k] ?? '');
+  // Onderwerp is platte tekst: entiteiten terugzetten.
+  const subject = fill(String(tpl.subject ?? '')).replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  return { subject, html: fill(String(tpl.body_html)) };
+}
+
+export async function sendProofRequestMail(lead: ProofMailLead, token: string) {
   if (!lead.email) throw new Error('Deze lead heeft geen e-mailadres.');
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error('Maildienst niet ingesteld.');
-  const t = MAIL[proofLang(lead.language)];
-  const { data: brand } = await supabaseAdmin.from('buyback_settings').select('brand_color').eq('id', 1).maybeSingle();
-  const color = /^#[0-9a-f]{6}$/i.test(String(brand?.brand_color ?? '')) ? String(brand?.brand_color) : '#0a6e94';
   const url = proofUrl(token);
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:15px;line-height:1.55;color:#12263a;max-width:560px">
+  const styled = await renderProofMail(lead, url);
+  const t = MAIL[proofLang(lead.language)];
+  const color = '#0a6fae';
+  const html = styled ? styled.html : `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:15px;line-height:1.55;color:#12263a;max-width:560px">
 <p>${esc(t.hi((lead.first_name ?? '').trim() || 'klant'))}</p>
 ${t.body.map((p) => `<p>${esc(p)}</p>`).join('')}
 <p style="margin:24px 0"><a href="${esc(url)}" style="display:inline-block;padding:12px 20px;border-radius:10px;background:${color};color:#fff;font-weight:600;text-decoration:none">${esc(t.button)}</a></p>
@@ -93,7 +126,7 @@ ${t.body.map((p) => `<p>${esc(p)}</p>`).join('')}
   const res = await new Resend(key).emails.send({
     from: process.env.MAIL_FROM || 'no-reply@microforce-buyback.local',
     to: lead.email,
-    subject: t.subject(lead.order_code ?? ''),
+    subject: styled ? styled.subject : t.subject(lead.order_code ?? ''),
     html,
   });
   if (res.error || !res.data?.id) throw new Error('De mail kon niet verstuurd worden.');

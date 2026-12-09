@@ -12,9 +12,9 @@ const back = (msg: string) => redirect(`/admin/leads?msg=${encodeURIComponent(ms
 
 async function loadLead(id: string) {
   const { data } = await supabaseAdmin.from('buyback_leads')
-    .select('id,status,email,first_name,order_code,language,proof_status,proof_token,status_history')
+    .select('id,status,email,first_name,order_code,language,model,variant,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,proof_status,proof_token,status_history')
     .eq('id', id).maybeSingle();
-  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; proof_status: ProofStatus | null; proof_token: string | null; status_history: unknown };
+  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; model: string | null; variant: string | null; capacity_gb: number | null; final_price_cents: number | null; final_price_with_voucher_cents: number | null; wants_voucher: boolean | null; proof_status: ProofStatus | null; proof_token: string | null; status_history: unknown };
 }
 
 async function actor() {
