@@ -46,7 +46,7 @@ export default function LeadStatusForm(p: Props) {
         {p.overdueTitle && <button type="button" className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold cursor-help" title={p.overdueTitle} aria-label={p.overdueTitle}>!</button>}
         <button className="bb-btn subtle h-8 text-xs px-2" type="submit" aria-label="Status opslaan"
           disabled={!p.canSave || issues.length > 0 || (status === 'cancelled' && !reason.trim())}
-          title={issues.length ? 'Vul de ontbrekende gegevens aan en sla die eerst op' : 'Status opslaan'}>💾</button>
+          title={issues.length ? 'Vul de ontbrekende gegevens aan en sla die eerst op' : 'Status opslaan'}>Opslaan</button>
       </div>
       {issues.length > 0 && <div id={messageId} role="alert" className="max-w-sm rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-800">
         <p className="font-semibold">Status kan nog niet opgeslagen worden.</p>

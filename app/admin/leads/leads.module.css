@@ -109,7 +109,11 @@
 .priceInput:focus-within{border-color:var(--brand-ink);box-shadow:0 0 0 3px #1fade433}
 .priceInput span{color:var(--ink3);font-weight:500}
 .workspace .priceInput input{height:34px!important;min-height:0;padding:0!important;border:0!important;outline:0!important;box-shadow:none!important;text-align:right;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
-.priceForm button{height:28px;min-height:28px;padding:0 8px;font-size:12px}
+.priceForm button{height:28px;min-height:28px!important;padding:0 10px!important;font-size:12px!important;visibility:hidden}
+.priceForm:focus-within button,.priceForm:hover button{visibility:visible}
+/* Statusformulier: keuzelijst en opslaan op één lijn, even breed als de kolom */
+.cStatus form>div:first-of-type{display:flex!important;width:100%}
+.cStatus form select{flex:1}
 .amount{font-size:17px;font-weight:600}
 
 .cStatus{display:flex;flex-direction:column;gap:8px}
