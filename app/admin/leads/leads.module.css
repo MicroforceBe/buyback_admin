@@ -191,8 +191,9 @@
 .proofTip{margin:2px 0 0;font-size:12px;color:var(--ink3)}
 .proofFiles small{color:var(--ink3);flex:0 0 auto}
 .proofActions{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
-.rejectForm{display:flex;gap:6px;flex:1 1 220px}
-.rejectForm input{flex:1}
+.rejectForm{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 260px}
+.rejectForm select,.rejectForm input{flex:1 1 200px;min-height:36px}
+.proofRejected a,.proofRejected small{text-decoration:line-through;color:var(--ink3)}
 .storeProof{flex:1 1 100%}
 .storeProof summary{color:var(--brand-ink);font-weight:600;cursor:pointer;list-style:none;padding:4px 0}
 .storeProof summary::-webkit-details-marker{display:none}

@@ -20,6 +20,7 @@ import { redirect } from "next/navigation";
 import { Instrument_Sans } from "next/font/google";
 import { CHANNEL_LABEL } from "@/lib/leadAttribution";
 import { requestProofAction, proofShownInStoreAction, reviewProofAction } from "./proofActions";
+import { PROOF_REJECT_REASONS } from "@/lib/leadProof";
 
 const uiFont = Instrument_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap" });
 
@@ -159,7 +160,7 @@ type Lead = {
   proof_status?: "requested" | "received" | "approved" | "rejected" | null;
   proof_requested_at?: string | null;
   proof_requested_by?: string | null;
-  proof_files?: { path: string; name: string; size: number; type: string; uploaded_at: string }[] | null;
+  proof_files?: { path: string; name: string; size: number; type: string; uploaded_at: string; rejected?: boolean }[] | null;
   proof_declared_at?: string | null;
   proof_declared_name?: string | null;
   proof_in_store?: boolean | null;
@@ -177,11 +178,11 @@ const PROOF_LABEL: Record<string, string> = {
 };
 const NOTICES: Record<string, { tone: "ok" | "error"; text: string }> = {
   proof_requested: { tone: "ok", text: "Bewijs gevraagd. De verkoper kreeg een mail met de uploadlink." },
-  proof_approved: { tone: "ok", text: "Bewijs goedgekeurd. De lead kan naar Goedgekeurd en Afgewerkt." },
-  proof_rejected: { tone: "ok", text: "Bewijs afgekeurd. Vraag het opnieuw als de verkoper een ander bewijs moet sturen." },
+  proof_approved: { tone: "ok", text: "Bewijs goedgekeurd en de verkoper heeft een mail gekregen. De lead kan naar Goedgekeurd en Afgewerkt." },
+  proof_rejected: { tone: "ok", text: "Bewijs afgekeurd. De verkoper kreeg een mail met de reden en een nieuwe uploadlink." },
   proof_required: { tone: "error", text: "Deze lead kan pas naar Goedgekeurd of Afgewerkt als het bewijs van eigendom goedgekeurd is." },
   proof_store_incomplete: { tone: "error", text: "Kies welk bewijs getoond werd en vink aan dat de verkoper de verklaring bevestigde." },
-  proof_reject_reason_required: { tone: "error", text: "Geef een reden op bij het afkeuren van het bewijs." },
+  proof_reject_reason_required: { tone: "error", text: "Kies een reden. Bij Andere reden schrijf je de tekst voor de klant zelf." },
   proof_not_received: { tone: "error", text: "Er is nog geen bewijs ontvangen om na te kijken." },
   proof_closed_lead: { tone: "error", text: "Bij een afgewerkte of geannuleerde lead kan je geen bewijs meer vragen." },
   proof_already_approved: { tone: "error", text: "Het bewijs van deze lead is al goedgekeurd." },
@@ -1044,6 +1045,9 @@ export default async function LeadsPage({
           {NOTICES[searchParams.msg].text}
         </div>
       )}
+      {searchParams.msg?.startsWith("proof_approved_mail_failed:") && (
+        <div role="alert" className={styles.alert}>Bewijs goedgekeurd, maar de mail naar de verkoper is niet vertrokken: {searchParams.msg.slice("proof_approved_mail_failed:".length)}</div>
+      )}
       {searchParams.msg?.startsWith("proof_mail_failed:") && (
         <div role="alert" className={styles.alert}>Bewijs niet gevraagd: {searchParams.msg.slice("proof_mail_failed:".length)}</div>
       )}
@@ -1230,6 +1234,9 @@ export default async function LeadsPage({
                     {proof === "requested" && (
                       <p className={styles.proofText}>Gevraagd {fmtDate(lead.proof_requested_at)}{lead.proof_requested_by ? ` door ${lead.proof_requested_by}` : ""}. De verkoper kan het opladen of in de winkel tonen.</p>
                     )}
+                    {proof === "requested" && proofFiles.some((f) => f.rejected) && lead.proof_note && (
+                      <p className={styles.proofText}>Vorig bewijs afgekeurd: {lead.proof_note}.</p>
+                    )}
                     {proof === "rejected" && <p className={styles.proofText}>Afgekeurd{lead.proof_note ? `: ${lead.proof_note}` : ""}.</p>}
                     {proof === "approved" && (
                       <p className={styles.proofText}>
@@ -1240,7 +1247,7 @@ export default async function LeadsPage({
                     {proofFiles.length > 0 && (
                       <ul className={styles.proofFiles}>
                         {proofFiles.map((f) => (
-                          <li key={f.path}>
+                          <li key={f.path} className={f.rejected ? styles.proofRejected : undefined} title={f.rejected ? "Afgekeurd" : undefined}>
                             <a href={`/api/admin/leads/proof-file?id=${encodeURIComponent(lead.id)}&path=${encodeURIComponent(f.path)}`} target="_blank" rel="noopener noreferrer">{f.name}</a>
                             <small>{Math.max(1, Math.round((f.size || 0) / 1024))} kB</small>
                           </li>
@@ -1263,7 +1270,11 @@ export default async function LeadsPage({
                         <form action={reviewProofAction} className={styles.rejectForm}>
                           <input type="hidden" name="id" value={lead.id} />
                           <input type="hidden" name="decision" value="rejected" />
-                          <input name="note" required minLength={3} placeholder="Reden van afkeuren" aria-label="Reden van afkeuren" />
+                          <select name="reason" required defaultValue="" aria-label="Reden van afkeuren">
+                            <option value="" disabled>Reden van afkeuren…</option>
+                            {Object.entries(PROOF_REJECT_REASONS).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
+                          </select>
+                          <input name="note" maxLength={500} placeholder="Extra uitleg (bij Andere reden: tekst voor de klant)" aria-label="Extra uitleg" />
                           <button type="submit" className="bb-btn">Afkeuren</button>
                         </form>
                       </div>

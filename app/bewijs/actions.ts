@@ -1,6 +1,6 @@
 'use server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { PROOF_BUCKET, PROOF_MAX_BYTES, PROOF_MAX_FILES, PROOF_TYPES, PROOF_VALID_DAYS, validProofToken, type ProofFile } from '@/lib/leadProof';
+import { activeProofFiles, PROOF_BUCKET, PROOF_MAX_BYTES, PROOF_MAX_FILES, PROOF_TYPES, PROOF_VALID_DAYS, validProofToken, type ProofFile } from '@/lib/leadProof';
 
 // Publieke uploadpagina voor de verkoper (Olivier 9/12). Alleen met een geldige, niet-verlopen link.
 export async function leadForProofToken(token: string) {
@@ -36,7 +36,7 @@ const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.-]+/g, '_').re
 export async function prepareProofUpload(token: string, files: { name: string; size: number; type: string }[]) {
   const lead = await leadForProofToken(token);
   if (!lead) return { error: 'expired' as const };
-  const existing = Array.isArray(lead.proof_files) ? lead.proof_files.length : 0;
+  const existing = activeProofFiles(lead.proof_files).length;
   if (!Array.isArray(files) || !files.length || files.length + existing > PROOF_MAX_FILES) return { error: 'count' as const };
   if (files.some((f) => !PROOF_TYPES.includes(f.type) || !(f.size > 0) || f.size > PROOF_MAX_BYTES)) return { error: 'type' as const };
   const out: { path: string; token: string; name: string; size: number; type: string }[] = [];
@@ -73,10 +73,14 @@ export async function finalizeProofUpload(token: string, input: { files: { path:
     added.push({ path: f.path, name: String(f.name).slice(0, 200), size: checked.size, type: checked.type, uploaded_at: now });
   }
   if (!added.length) return { error: 'server' as const };
+  if (activeProofFiles(lead.proof_files).length + added.length > PROOF_MAX_FILES) {
+    await supabaseAdmin.storage.from(PROOF_BUCKET).remove(added.map((f) => f.path));
+    return { error: 'count' as const };
+  }
   const prev = (Array.isArray(lead.proof_files) ? lead.proof_files : []) as ProofFile[];
   const hist = Array.isArray(lead.status_history) ? lead.status_history : [];
   const { error } = await supabaseAdmin.from('buyback_leads').update({
-    proof_status: 'received', proof_files: [...prev, ...added].slice(0, PROOF_MAX_FILES),
+    proof_status: 'received', proof_files: [...prev, ...added],
     proof_declared_at: now, proof_declared_name: name,
     status_history: [...hist, { type: 'proof', at: now, to: 'received', by: 'verkoper' }],
   }).eq('id', lead.id).eq('proof_token', token);

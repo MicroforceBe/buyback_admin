@@ -12,7 +12,18 @@ export const PROOF_MAX_BYTES = 5 * 1024 * 1024;
 export const PROOF_TYPES = ['image/jpeg', 'application/pdf'];
 export const PROOF_VALID_DAYS = 30;
 export type ProofStatus = 'requested' | 'received' | 'approved' | 'rejected';
-export type ProofFile = { path: string; name: string; size: number; type: string; uploaded_at: string };
+export type ProofFile = { path: string; name: string; size: number; type: string; uploaded_at: string; rejected?: boolean };
+// Afgekeurde bestanden blijven zichtbaar voor het team, maar tellen niet mee voor het maximum.
+export const activeProofFiles = (files: unknown): ProofFile[] => (Array.isArray(files) ? (files as ProofFile[]) : []).filter((f) => !f.rejected);
+
+// Redenen van afkeuring: vaste tekst in de taal van de klant (Olivier 9/12).
+export const PROOF_REJECT_REASONS: Record<string, { label: string; nl: string; fr: string; en: string }> = {
+  unreadable: { label: 'Onleesbaar of onscherp', nl: 'Het bewijs is niet goed leesbaar of onscherp.', fr: 'La preuve n’est pas bien lisible ou elle est floue.', en: 'The proof is not readable or it is blurry.' },
+  other_device: { label: 'Ander toestel (model of serienummer klopt niet)', nl: 'Het bewijs hoort bij een ander toestel. Het model of het serienummer komt niet overeen.', fr: 'La preuve concerne un autre appareil. Le modèle ou le numéro de série ne correspond pas.', en: 'The proof belongs to another device. The model or serial number does not match.' },
+  not_paid: { label: 'Nog niet volledig afbetaald', nl: 'Uit het bewijs blijkt dat het toestel nog niet volledig afbetaald is.', fr: 'La preuve montre que l’appareil n’est pas encore entièrement payé.', en: 'The proof shows that the device is not yet fully paid.' },
+  name_mismatch: { label: 'Naam komt niet overeen', nl: 'De naam op het bewijs komt niet overeen met de naam van de verkoper.', fr: 'Le nom sur la preuve ne correspond pas au nom du vendeur.', en: 'The name on the proof does not match the name of the seller.' },
+  other: { label: 'Andere reden (vrije tekst in de taal van de klant)', nl: '', fr: '', en: '' },
+};
 
 export const proofStatusLabel: Record<ProofStatus, string> = {
   requested: 'Bewijs gevraagd',
@@ -85,11 +96,13 @@ type ProofMailLead = {
 const euro = (cents: number | null | undefined, lang: ProofLang) =>
   cents == null ? '' : new Intl.NumberFormat(lang === 'fr' ? 'fr-BE' : lang === 'en' ? 'en-GB' : 'nl-BE', { style: 'currency', currency: 'EUR', maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 
-// Olivier 9/12: zelfde huisstijl als de andere buyback-mails, via template 'proof_request' in buyback_email_templates.
-async function renderProofMail(lead: ProofMailLead, url: string) {
+export type ProofMailKey = 'proof_request' | 'proof_rejected' | 'proof_approved';
+
+// Olivier 9/12: zelfde huisstijl als de andere buyback-mails, via templates in buyback_email_templates.
+async function renderProofMail(lead: ProofMailLead, url: string, key: ProofMailKey = 'proof_request', extra: Record<string, string> = {}) {
   const lang = proofLang(lead.language);
-  let { data: tpl } = await supabaseAdmin.from('buyback_email_templates').select('subject,body_html').eq('key', 'proof_request').eq('language', lang).maybeSingle();
-  if (!tpl && lang !== 'nl') ({ data: tpl } = await supabaseAdmin.from('buyback_email_templates').select('subject,body_html').eq('key', 'proof_request').eq('language', 'nl').maybeSingle());
+  let { data: tpl } = await supabaseAdmin.from('buyback_email_templates').select('subject,body_html').eq('key', key).eq('language', lang).maybeSingle();
+  if (!tpl && lang !== 'nl') ({ data: tpl } = await supabaseAdmin.from('buyback_email_templates').select('subject,body_html').eq('key', key).eq('language', 'nl').maybeSingle());
   if (!tpl?.body_html) return null;
   const { data: brand } = await supabaseAdmin.from('buyback_settings').select('logo_url').eq('id', 1).maybeSingle();
   const cents = lead.wants_voucher && typeof lead.final_price_with_voucher_cents === 'number' ? lead.final_price_with_voucher_cents : lead.final_price_cents ?? null;
@@ -102,6 +115,7 @@ async function renderProofMail(lead: ProofMailLead, url: string) {
     logo_url: esc(String(brand?.logo_url || 'https://cdn.shopify.com/s/files/1/0773/4293/3324/files/microforce-logo-2022-72dpi-250X50.png?v=1694941598')),
     proof_url: esc(url),
     valid_days: String(PROOF_VALID_DAYS),
+    ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, esc(v).replace(/\n/g, '<br>')])),
   };
   const fill = (text: string) => text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => vars[k] ?? '');
   // Onderwerp is platte tekst: entiteiten terugzetten.
@@ -129,6 +143,22 @@ ${t.body.map((p) => `<p>${esc(p)}</p>`).join('')}
     to: lead.email,
     subject: styled ? styled.subject : t.subject(lead.order_code ?? ''),
     html,
+  });
+  if (res.error || !res.data?.id) throw new Error('De mail kon niet verstuurd worden.');
+}
+
+// Mail na het nakijken: goedgekeurd, of afgekeurd met reden en een nieuwe uploadlink.
+export async function sendProofReviewMail(lead: ProofMailLead, key: 'proof_rejected' | 'proof_approved', opts: { token?: string; reason?: string } = {}) {
+  if (!lead.email) throw new Error('Deze lead heeft geen e-mailadres.');
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error('Maildienst niet ingesteld.');
+  const styled = await renderProofMail(lead, opts.token ? proofUrl(opts.token) : '', key, { reason: opts.reason ?? '' });
+  if (!styled) throw new Error(`Mailtemplate ${key} ontbreekt.`);
+  const res = await new Resend(apiKey).emails.send({
+    from: process.env.MAIL_FROM || 'no-reply@microforce-buyback.local',
+    to: lead.email,
+    subject: styled.subject,
+    html: styled.html,
   });
   if (res.error || !res.data?.id) throw new Error('De mail kon niet verstuurd worden.');
 }
