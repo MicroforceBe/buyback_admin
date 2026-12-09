@@ -1,0 +1,93 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { requireAccess } from '@/lib/security/access';
+import { getCurrentAdminUser } from '@/lib/getCurrentAdminUser';
+import { hasPermission } from '@/lib/adminPermissions';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { newProofToken, sendProofRequestMail, type ProofStatus } from '@/lib/leadProof';
+
+// Bewijs van eigendom per lead (Olivier 9/12): vragen, in de winkel getoond, goedkeuren of afkeuren.
+const back = (msg: string) => redirect(`/admin/leads?msg=${encodeURIComponent(msg)}`);
+
+async function loadLead(id: string) {
+  const { data } = await supabaseAdmin.from('buyback_leads')
+    .select('id,status,email,first_name,order_code,language,proof_status,proof_token,status_history')
+    .eq('id', id).maybeSingle();
+  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; proof_status: ProofStatus | null; proof_token: string | null; status_history: unknown };
+}
+
+async function actor() {
+  await requireAccess('leads', 'write', false);
+  const user = await getCurrentAdminUser();
+  if (!user || !hasPermission(user, 'leads', 'write')) back('forbidden:no_permission');
+  return user!.email;
+}
+
+function withHistory(lead: { status_history: unknown }, entry: Record<string, unknown>) {
+  const hist = Array.isArray(lead.status_history) ? lead.status_history : [];
+  return [...hist, { type: 'proof', at: new Date().toISOString(), ...entry }];
+}
+
+export async function requestProofAction(formData: FormData) {
+  const by = await actor();
+  const id = String(formData.get('id') ?? '');
+  const lead = await loadLead(id);
+  if (!lead) return back('not_found');
+  if (lead.status === 'done' || lead.status === 'cancelled') return back('proof_closed_lead');
+  if (lead.proof_status === 'approved') return back('proof_already_approved');
+  // Opnieuw vragen na afkeuring of na 30 dagen: nieuwe link, de oude werkt niet meer.
+  const token = lead.proof_status === 'requested' && lead.proof_token ? lead.proof_token : newProofToken();
+  try {
+    await sendProofRequestMail(lead, token);
+  } catch (e) {
+    return back(`proof_mail_failed:${e instanceof Error ? e.message : 'onbekende fout'}`);
+  }
+  const { error } = await supabaseAdmin.from('buyback_leads').update({
+    proof_status: 'requested', proof_token: token, proof_requested_at: new Date().toISOString(), proof_requested_by: by,
+    proof_reviewed_at: null, proof_reviewed_by: null,
+    status_history: withHistory(lead, { to: 'requested', by }),
+  }).eq('id', id);
+  if (error) return back(`update_error:${error.message}`);
+  revalidatePath('/admin/leads');
+  back('proof_requested');
+}
+
+export async function proofShownInStoreAction(formData: FormData) {
+  const by = await actor();
+  const id = String(formData.get('id') ?? '');
+  const lead = await loadLead(id);
+  if (!lead) return back('not_found');
+  const kind = String(formData.get('kind') ?? '');
+  if (!['invoice', 'paid_off'].includes(kind) || formData.get('declared') !== 'on') return back('proof_store_incomplete');
+  const now = new Date().toISOString();
+  const note = `Getoond in de winkel: ${kind === 'invoice' ? 'aankoopfactuur' : 'bewijs volledig afbetaald'}. Verkoper bevestigde mondeling dat het toestel van hem is, niet gestolen en niet onder abonnement.`;
+  const { error } = await supabaseAdmin.from('buyback_leads').update({
+    proof_status: 'approved', proof_in_store: true, proof_token: null, proof_note: note,
+    proof_reviewed_at: now, proof_reviewed_by: by,
+    status_history: withHistory(lead, { to: 'approved', by, note: 'in de winkel' }),
+  }).eq('id', id);
+  if (error) return back(`update_error:${error.message}`);
+  revalidatePath('/admin/leads');
+  back('proof_approved');
+}
+
+export async function reviewProofAction(formData: FormData) {
+  const by = await actor();
+  const id = String(formData.get('id') ?? '');
+  const decision = String(formData.get('decision') ?? '');
+  const note = String(formData.get('note') ?? '').trim().slice(0, 500);
+  const lead = await loadLead(id);
+  if (!lead) return back('not_found');
+  if (lead.proof_status !== 'received') return back('proof_not_received');
+  if (decision !== 'approved' && decision !== 'rejected') return back('proof_invalid_decision');
+  if (decision === 'rejected' && note.length < 3) return back('proof_reject_reason_required');
+  const { error } = await supabaseAdmin.from('buyback_leads').update({
+    proof_status: decision, proof_note: note || null, proof_reviewed_at: new Date().toISOString(), proof_reviewed_by: by,
+    proof_token: null,
+    status_history: withHistory(lead, { to: decision, by, note: note || undefined }),
+  }).eq('id', id);
+  if (error) return back(`update_error:${error.message}`);
+  revalidatePath('/admin/leads');
+  back(decision === 'approved' ? 'proof_approved' : 'proof_rejected');
+}

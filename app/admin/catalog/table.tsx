@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import type { CatalogRow } from './actions';
-import {
+import { saveProofSuggestedForModel,
   saveCatalogRowField,
   uploadCatalogRowImage,
   deleteCatalogRow,
@@ -525,7 +525,7 @@ export default function Table({
                 {searchBlockOpen ? '▾' : '▸'}
               </span>
               <h3 className="text-sm font-semibold">
-                Zoektermen per model (voor widget-zoekbalk)
+                Zoektermen en bewijs van eigendom per model
               </h3>
             </div>
             <span className="text-xs text-gray-500">
@@ -562,6 +562,23 @@ export default function Table({
                     >
                       Bewaar
                     </button>
+                    <label className="inline-flex items-center gap-2 text-xs whitespace-nowrap" title="Bij leads van dit model 'Bewijs aanbevolen' tonen (aankoopfactuur of bewijs van afbetaling)">
+                      <input
+                        type="checkbox"
+                        checked={localRows.some((r) => r.model === modelName && r.proof_suggested)}
+                        onChange={async (e) => {
+                          const value = e.target.checked;
+                          setLocalRows((prev) => prev.map((r) => (r.model === modelName && r.category === category ? { ...r, proof_suggested: value } : r)));
+                          try {
+                            await saveProofSuggestedForModel({ category, model: modelName, value });
+                          } catch (err: any) {
+                            setLocalRows((prev) => prev.map((r) => (r.model === modelName && r.category === category ? { ...r, proof_suggested: !value } : r)));
+                            alert(err?.message || 'Opslaan mislukt');
+                          }
+                        }}
+                      />
+                      Bewijs voorstellen
+                    </label>
                   </div>
                 </div>
               ))}

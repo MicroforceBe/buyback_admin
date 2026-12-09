@@ -172,3 +172,29 @@
 @media (prefers-reduced-motion:reduce){
   .workspace *{transition:none!important}
 }
+
+/* Bewijs van eigendom (Olivier 9/12) */
+.notice{padding:12px 14px;border:1px solid #b6e0c8;border-radius:12px;background:#ecf8f1;color:#0f5132;font-size:13px}
+.tag[data-kind=proof-requested],.tag[data-kind=proof-advised]{background:#fdf1d8;color:#7a5205}
+.tag[data-kind=proof-received]{background:#fde8dc;color:#8a3410;font-weight:600}
+.tag[data-kind=proof-rejected]{background:#fde2e2;color:#9b1c1c}
+.tag[data-kind=proof-approved]{background:#e3f4ea;color:#14593a}
+.proof{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px}
+.proof[data-proof=received]{border-color:#f0b48f;background:#fffaf6}
+.proof[data-proof=approved]{border-color:#b6e0c8}
+.proof[data-proof=rejected]{border-color:#f3b4b4}
+.proofText,.proofDecl{margin:0;color:var(--ink2)}
+.proofDecl{font-size:12px}
+.proofFiles{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.proofFiles li{display:flex;justify-content:space-between;gap:10px}
+.proofFiles a{color:var(--brand-ink);font-weight:600;text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proofFiles small{color:var(--ink3);flex:0 0 auto}
+.proofActions{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
+.rejectForm{display:flex;gap:6px;flex:1 1 220px}
+.rejectForm input{flex:1}
+.storeProof{flex:1 1 100%}
+.storeProof summary{color:var(--brand-ink);font-weight:600;cursor:pointer;list-style:none;padding:4px 0}
+.storeProof summary::-webkit-details-marker{display:none}
+.storeProof form{display:grid;gap:6px;margin-top:6px}
+.storeProof label{display:flex;gap:8px;align-items:flex-start;color:var(--ink);font-size:13px}
+.storeProof button{justify-self:start}
