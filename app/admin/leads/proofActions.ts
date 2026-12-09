@@ -59,9 +59,9 @@ export async function proofShownInStoreAction(formData: FormData) {
   const lead = await loadLead(id);
   if (!lead) return back('not_found');
   const kind = String(formData.get('kind') ?? '');
-  if (!['invoice', 'paid_off'].includes(kind) || formData.get('declared') !== 'on') return back('proof_store_incomplete');
+  if (!['invoice', 'paid_off'].includes(kind) || formData.get('declared') !== 'on' || formData.get('serial') !== 'on') return back('proof_store_incomplete');
   const now = new Date().toISOString();
-  const note = `Getoond in de winkel: ${kind === 'invoice' ? 'aankoopfactuur' : 'bewijs volledig afbetaald'}. Verkoper bevestigde mondeling dat het toestel van hem is, niet gestolen en niet onder abonnement.`;
+  const note = `Getoond in de winkel: ${kind === 'invoice' ? 'aankoopfactuur' : 'bewijs volledig afbetaald'}, serienummer of IMEI komt overeen. Verkoper bevestigde mondeling dat het toestel van hem is, niet gestolen en niet onder abonnement.`;
   const { error } = await supabaseAdmin.from('buyback_leads').update({
     proof_status: 'approved', proof_in_store: true, proof_token: null, proof_note: note,
     proof_reviewed_at: now, proof_reviewed_by: by,

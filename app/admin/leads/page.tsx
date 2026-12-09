@@ -181,7 +181,7 @@ const NOTICES: Record<string, { tone: "ok" | "error"; text: string }> = {
   proof_approved: { tone: "ok", text: "Bewijs goedgekeurd en de verkoper heeft een mail gekregen. De lead kan naar Goedgekeurd en Afgewerkt." },
   proof_rejected: { tone: "ok", text: "Bewijs afgekeurd. De verkoper kreeg een mail met de reden en een nieuwe uploadlink." },
   proof_required: { tone: "error", text: "Deze lead kan pas naar Goedgekeurd of Afgewerkt als het bewijs van eigendom goedgekeurd is." },
-  proof_store_incomplete: { tone: "error", text: "Kies welk bewijs getoond werd en vink aan dat de verkoper de verklaring bevestigde." },
+  proof_store_incomplete: { tone: "error", text: "Kies welk bewijs getoond werd, vink aan dat serienummer of IMEI overeenkomt en dat de verkoper de verklaring bevestigde." },
   proof_reject_reason_required: { tone: "error", text: "Kies een reden. Bij Andere reden schrijf je de tekst voor de klant zelf." },
   proof_not_received: { tone: "error", text: "Er is nog geen bewijs ontvangen om na te kijken." },
   proof_closed_lead: { tone: "error", text: "Bij een afgewerkte of geannuleerde lead kan je geen bewijs meer vragen." },
@@ -1293,6 +1293,7 @@ export default async function LeadsPage({
                             <input type="hidden" name="id" value={lead.id} />
                             <label><input type="radio" name="kind" value="invoice" required /> Aankoopfactuur</label>
                             <label><input type="radio" name="kind" value="paid_off" /> Bewijs volledig afbetaald</label>
+                            <label><input type="checkbox" name="serial" required /> Serienummer of IMEI op het bewijs komt overeen met het toestel</label>
                             <label><input type="checkbox" name="declared" required /> Verkoper bevestigt: toestel is van hem, niet gestolen, niet onder abonnement</label>
                             <button type="submit" className="bb-btn primary">Bewijs goedkeuren</button>
                           </form>
