@@ -6,7 +6,7 @@ import { prepareProofUpload, finalizeProofUpload } from '../actions';
 type Lang = 'nl' | 'fr' | 'en';
 const T: Record<Lang, Record<string, string>> = {
   nl: {
-    intro: 'Laad de aankoopfactuur of een bewijs van je provider op dat het toestel volledig afbetaald is. Een foto of pdf is goed. Op het bewijs moet het serienummer of het IMEI-nummer van het toestel staan.',
+    intro: 'Kocht je het toestel los, dan volstaat de aankoopfactuur. Kocht je het met een abonnement, laad dan een bewijs van je provider op dat het toestel volledig afbetaald is. Een foto of pdf is goed. Op het bewijs moet het serienummer of het IMEI-nummer van het toestel staan.',
     files: 'Foto of pdf (maximaal 3 bestanden)', name: 'Je volledige naam',
     declare: 'Ik verklaar op eer dat dit toestel van mij is, dat het niet gestolen is en dat het niet gekoppeld is aan een abonnement of afbetaling bij een provider.',
     tipsTitle: "Tips voor een goed bewijs", tips: "Datum, toestel en winkel of provider moeten goed leesbaar zijn.\nStaat het serienummer of IMEI-nummer niet op je factuur? Vraag dan een factuur met dat nummer aan de winkel of je provider.\nEen foto neem je best van het papier plat op tafel, in goed licht en met de hele pagina in beeld.\nEen pdf van de webshop of je provider is het duidelijkst.\nGegevens die we niet nodig hebben, zoals bankgegevens, mag je afdekken.", retry: "Je vorige bewijs konden we niet aanvaarden. In onze mail lees je waarom. Laad hieronder een nieuw bewijs op.",
@@ -17,7 +17,7 @@ const T: Record<Lang, Record<string, string>> = {
     type: 'Alleen foto’s of een gewone pdf tot 5 MB. Lukt het niet, neem dan een foto van de factuur of toon ze in de winkel.', declaration: 'Vul je naam in en vink de verklaring aan.', server: 'Er ging iets mis bij het versturen. Probeer het opnieuw.',
   },
   fr: {
-    intro: 'Envoyez la facture d’achat ou une attestation de votre opérateur indiquant que l’appareil est entièrement payé. Une photo ou un pdf convient. Le numéro de série ou l’IMEI de l’appareil doit figurer sur la preuve.',
+    intro: 'Vous avez acheté l’appareil seul ? La facture d’achat suffit. Vous l’avez acheté avec un abonnement ? Envoyez alors une attestation de votre opérateur indiquant que l’appareil est entièrement payé. Une photo ou un pdf convient. Le numéro de série ou l’IMEI de l’appareil doit figurer sur la preuve.',
     files: 'Photo ou pdf (3 fichiers maximum)', name: 'Votre nom complet',
     declare: 'Je déclare sur l’honneur que cet appareil m’appartient, qu’il n’est pas volé et qu’il n’est pas lié à un abonnement ou un paiement échelonné chez un opérateur.',
     tipsTitle: "Conseils pour une bonne preuve", tips: "La date, l’appareil et le magasin ou l’opérateur doivent être bien lisibles.\nLe numéro de série ou l’IMEI ne figure pas sur votre facture ? Demandez une facture avec ce numéro au magasin ou à votre opérateur.\nPour une photo, posez le document à plat sur une table, avec une bonne lumière et la page entière visible.\nUn pdf de la boutique en ligne ou de votre opérateur est le plus clair.\nVous pouvez masquer les données dont nous n’avons pas besoin, comme vos coordonnées bancaires.", retry: "Nous n’avons pas pu accepter votre preuve précédente. Notre e-mail vous explique pourquoi. Envoyez une nouvelle preuve ci-dessous.",
@@ -28,7 +28,7 @@ const T: Record<Lang, Record<string, string>> = {
     type: 'Uniquement des photos ou un pdf ordinaire jusqu’à 5 Mo. Si cela ne fonctionne pas, prenez une photo de la facture ou montrez-la en magasin.', declaration: 'Indiquez votre nom et cochez la déclaration.', server: 'Une erreur est survenue lors de l’envoi. Réessayez.',
   },
   en: {
-    intro: 'Upload the purchase invoice or a statement from your provider that the device is fully paid. A photo or pdf is fine. The proof must show the serial number or IMEI of the device.',
+    intro: 'Did you buy the device on its own? Then the purchase invoice is enough. Did you buy it with a contract? Then upload a statement from your provider that the device is fully paid. A photo or pdf is fine. The proof must show the serial number or IMEI of the device.',
     files: 'Photo or pdf (up to 3 files)', name: 'Your full name',
     declare: 'I declare on my honour that this device belongs to me, is not stolen and is not tied to a contract or instalment plan with a provider.',
     tipsTitle: "Tips for good proof", tips: "The date, the device and the shop or provider must be easy to read.\nIs the serial number or IMEI not on your invoice? Ask the shop or your provider for an invoice that shows it.\nFor a photo, lay the paper flat on a table, in good light, with the whole page in view.\nA pdf from the webshop or your provider is the clearest.\nYou may cover details we do not need, such as bank details.", retry: "We could not accept your previous proof. Our email explains why. Upload new proof below.",
