@@ -3,12 +3,12 @@ import { proofLang } from '@/lib/leadProof';
 import ProofForm from './ProofForm';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Microforce, bewijs opladen', robots: { index: false, follow: false } };
+export const metadata = { title: 'Microforce, bewijs van eigendom opladen', robots: { index: false, follow: false } };
 
 const T = {
-  nl: { title: 'Bewijs opladen', gone: 'Deze link is niet meer geldig.', goneHelp: 'Misschien is het bewijs al goedgekeurd, of is de link ouder dan 30 dagen. Neem contact op met Microforce als je een nieuwe link nodig hebt.', sale: 'Je verkoop' },
-  fr: { title: 'Envoyer la preuve', gone: 'Ce lien n’est plus valable.', goneHelp: 'La preuve est peut-être déjà approuvée, ou le lien a plus de 30 jours. Contactez Microforce si vous avez besoin d’un nouveau lien.', sale: 'Votre vente' },
-  en: { title: 'Upload proof', gone: 'This link is no longer valid.', goneHelp: 'The proof may already be approved, or the link is older than 30 days. Contact Microforce if you need a new link.', sale: 'Your sale' },
+  nl: { title: 'Bewijs van eigendom opladen', gone: 'Deze link is niet meer geldig.', goneHelp: 'Misschien is het bewijs al goedgekeurd, of is de link ouder dan 30 dagen. Neem contact op met Microforce als je een nieuwe link nodig hebt.', sale: 'Je verkoop' },
+  fr: { title: 'Envoyer la preuve de propriété', gone: 'Ce lien n’est plus valable.', goneHelp: 'La preuve est peut-être déjà approuvée, ou le lien a plus de 30 jours. Contactez Microforce si vous avez besoin d’un nouveau lien.', sale: 'Votre vente' },
+  en: { title: 'Upload proof of ownership', gone: 'This link is no longer valid.', goneHelp: 'The proof may already be approved, or the link is older than 30 days. Contact Microforce if you need a new link.', sale: 'Your sale' },
 };
 
 export default async function ProofPage({ params }: { params: Promise<{ token: string }> }) {
