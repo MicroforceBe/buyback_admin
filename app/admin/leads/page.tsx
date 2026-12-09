@@ -17,6 +17,10 @@ import { leadValidationMessage } from "@/lib/leadDeviceValidation";
 import { getCurrentAdminUser } from "@/lib/getCurrentAdminUser";
 import { hasPermission } from "@/lib/adminPermissions";
 import { redirect } from "next/navigation";
+import { Instrument_Sans } from "next/font/google";
+import { CHANNEL_LABEL } from "@/lib/leadAttribution";
+
+const uiFont = Instrument_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap" });
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -146,7 +150,39 @@ type Lead = {
 
   // status-history (JSONB)
   status_history?: StatusHistoryEntry[] | null;
+
+  // herkomst (afgeleid kanaal)
+  channel?: string | null;
 };
+
+// Olivier 9/12: leads-pagina herwerkt. De flow van een lead als pijplijn bovenaan, die ook filtert.
+type StageKey = "new" | "waiting" | "arrived" | "approved" | "done" | "failed" | "cancelled";
+const STAGES: { key: StageKey; label: string; hint: string; statuses: Status[] }[] = [
+  { key: "new", label: "Nieuw", hint: "Klantnummer en label of afspraak", statuses: ["new"] },
+  { key: "waiting", label: "Wacht op toestel", hint: "Label verstuurd of klant komt langs", statuses: ["label_created", "reminder_1_dropoff", "reminder_2_dropoff", "reminder_3_dropoff", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship"] },
+  { key: "arrived", label: "Binnen", hint: "Toestel controleren", statuses: ["received_store", "shipment_received"] },
+  { key: "approved", label: "Goedgekeurd", hint: "Uitbetalen en afwerken", statuses: ["check_passed"] },
+  { key: "done", label: "Afgewerkt", hint: "Uitbetaald", statuses: ["done"] },
+];
+const SIDE_STAGES: { key: StageKey; label: string; statuses: Status[] }[] = [
+  { key: "failed", label: "Afgekeurd", statuses: ["check_failed_technical", "check_failed_grading"] },
+  { key: "cancelled", label: "Geannuleerd", statuses: ["cancelled"] },
+];
+const stageOf = (s: Status | null | undefined): StageKey =>
+  ([...STAGES, ...SIDE_STAGES].find((x) => x.statuses.includes((s ?? "new") as Status))?.key ?? "new");
+const CHANNEL_SHORT: Record<string, string> = { organic_search: "Zoekmachine", email: "E-mail", google_business: "Bedrijfsprofiel", social_paid: "Social (advertentie)" };
+const channelLabel = (c?: string | null) => (c && c !== "unknown" ? CHANNEL_SHORT[c] ?? CHANNEL_LABEL[c] ?? c : null);
+function ago(ts?: string | null) {
+  if (!ts) return "";
+  const h = (Date.now() - new Date(ts).getTime()) / 36e5;
+  if (!Number.isFinite(h) || h < 0) return "";
+  if (h < 1) return "net binnen";
+  if (h < 24) return `${Math.floor(h)} u geleden`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? "gisteren" : `${d} dagen geleden`;
+}
+const euro = (cents: number | null | undefined) =>
+  cents == null ? "—" : new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR", maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 
 type SearchParams = {
   msg?: string;
@@ -166,6 +202,8 @@ type SearchParams = {
   city?: string;
   shop?: string;
   voucher?: "yes" | "no" | "";
+  stage?: string;
+  late?: string;
 
   sort?: string;
   dir?: "asc" | "desc";
@@ -300,6 +338,8 @@ export default async function LeadsPage({
   const cityF = (searchParams.city ?? "").trim();
   const shop = (searchParams.shop ?? "").trim();
   const voucher = (searchParams.voucher ?? "").trim() as "yes" | "no" | "";
+  const stageDef = [...STAGES, ...SIDE_STAGES].find((x) => x.key === (searchParams.stage ?? "").trim()) ?? null;
+  const late = searchParams.late === "1";
 
   const sort = searchParams.sort ?? "created_at";
   const dir = (searchParams.dir ?? "desc") as "asc" | "desc";
@@ -310,7 +350,7 @@ export default async function LeadsPage({
   );
   const offset = (page - 1) * limit;
 
-  const defaultHideFinalStatuses = statusF === "";
+  const defaultHideFinalStatuses = statusF === "" && !stageDef;
 
   const { data: shopRows, error: shopsErr } = await supabaseAdmin
     .from("buyback_shops")
@@ -615,6 +655,7 @@ export default async function LeadsPage({
         "label_pdf_url",
         "cancel_reason",
         "status_history",
+        "channel",
       ].join(","),
       { count: "exact" }
     );
@@ -622,6 +663,18 @@ export default async function LeadsPage({
   if (defaultHideFinalStatuses) {
     query = query.not("status", "in", "(done,cancelled)");
   }
+  if (stageDef && !statusF) query = query.in("status", stageDef.statuses);
+  // Te laat: zelfde drempels als het rode uitroepteken (48 u nieuw, 96 u na reminder 1, 144 u na reminder 2/3).
+  const lateBefore = (h: number) => new Date(Date.now() - h * 36e5).toISOString();
+  if (late) {
+    query = query.or([
+      `and(status.eq.new,created_at.lt.${lateBefore(48)})`,
+      `and(status.in.(reminder_1_dropoff,reminder_1_ship),created_at.lt.${lateBefore(96)})`,
+      `and(status.in.(reminder_2_dropoff,reminder_2_ship,reminder_3_dropoff,reminder_3_ship),created_at.lt.${lateBefore(144)})`,
+    ].join(","));
+  }
+  if (voucher === "yes") query = query.eq("wants_voucher", true);
+  if (voucher === "no") query = query.or("wants_voucher.is.null,wants_voucher.eq.false");
 
   if (q) {
     query = query.or(
@@ -750,6 +803,8 @@ export default async function LeadsPage({
     city: cityF,
     shop,
     voucher,
+    stage: stageDef?.key,
+    late: late ? "1" : undefined,
     sort,
     dir,
     limit: String(limit),
@@ -758,24 +813,6 @@ export default async function LeadsPage({
     if (v && v !== "") qsBase[k] = v;
   });
 
-  const hasActiveFilters = Object.keys(qsBase).some((k) =>
-    [
-      "q",
-      "from",
-      "to",
-      "order",
-      "customer",
-      "model",
-      "variant",
-      "status",
-      "method",
-      "price_min",
-      "price_max",
-      "city",
-      "shop",
-      "voucher",
-    ].includes(k)
-  );
 
   const makeSortHref = (col: string) => {
     const sp = new URLSearchParams(qsBase);
@@ -791,799 +828,398 @@ export default async function LeadsPage({
     return `?${sp.toString()}`;
   };
 
-  const inputCls = "bb-input h-9 text-xs px-2 py-1";
-  const selectCls = "bb-select h-9 text-xs px-2 py-1";
-  const btnCls = "bb-btn h-9 text-xs px-3";
 
-  const chipItems: { label: string; param: keyof SearchParams; value: string }[] =
-    [];
-  const pushChip = (
-    label: string,
-    param: keyof SearchParams,
-    value?: string
-  ) => {
+  // Pijplijn: aantallen per fase, te laat en openstaande waarde (alle leads, los van de filters hierboven).
+  const { data: pipeRows } = await supabaseAdmin
+    .from("buyback_leads")
+    .select("status,created_at,final_price_cents,final_price_with_voucher_cents,wants_voucher")
+    .limit(10000);
+  const stageCount: Record<string, number> = {};
+  let lateCount = 0, openCount = 0, openValue = 0;
+  for (const row of (pipeRows ?? []) as unknown as Lead[]) {
+    const k = stageOf(row.status);
+    stageCount[k] = (stageCount[k] ?? 0) + 1;
+    if (!["done", "cancelled", "failed"].includes(k)) {
+      openCount++;
+      openValue += effectiveFinalCents(row) ?? 0;
+      if (isStatusOverdue(row.status, row.created_at)) lateCount++;
+    }
+  }
+  const pipeHref = (patch: Record<string, string | null>) =>
+    qsWith(qsBase, { stage: null, status: null, late: null, page: "1", ...patch });
+  const allOpenActive = !stageDef && !statusF && !late;
+
+  const chipItems: { label: string; param: keyof SearchParams; value: string }[] = [];
+  const pushChip = (label: string, param: keyof SearchParams, value?: string) => {
     if (value && value !== "") chipItems.push({ label, param, value });
   };
   pushChip(`Zoek: ${q}`, "q", q);
-  pushChip(`Van: ${from}`, "from", from);
-  pushChip(`Tot: ${to}`, "to", to);
-  pushChip(`Order: ${order}`, "order", order);
+  pushChip(`Van ${from}`, "from", from);
+  pushChip(`Tot ${to}`, "to", to);
+  pushChip(`Order ${order}`, "order", order);
   pushChip(`Klant: ${customer}`, "customer", customer);
   pushChip(`Model: ${modelF}`, "model", modelF);
-  pushChip(`GB: ${variant}`, "variant", variant);
-  pushChip(`Status: ${statusF}`, "status", statusF);
-  pushChip(`Methode: ${method}`, "method", method);
-  pushChip(`€ min: ${priceMin}`, "price_min", priceMin);
-  pushChip(`€ max: ${priceMax}`, "price_max", priceMax);
+  pushChip(`${variant} GB`, "variant", variant);
+  pushChip(`Status: ${statusLabel(statusF as Status)}`, "status", statusF);
+  pushChip(method === "ship" ? "Verzenden" : "Binnenbrengen", "method", method);
+  pushChip(`Vanaf € ${priceMin}`, "price_min", priceMin);
+  pushChip(`Tot € ${priceMax}`, "price_max", priceMax);
   pushChip(`Stad: ${cityF}`, "city", cityF);
   pushChip(`Winkel: ${shop}`, "shop", shop);
-  pushChip(`Voucher: ${voucher}`, "voucher", voucher);
-
-  const chip = (c: (typeof chipItems)[number]) => {
-    const href = qsWith(qsBase, { [c.param]: null, page: "1" });
-    return (
-      <Link
-        key={`${c.param}:${c.value}`}
-        href={href}
-        className="inline-flex items-center gap-1 text-xs px-2 h-6 rounded-full bg-gray-100 hover:bg-gray-200 border border-gray-200"
-        title="Filter verwijderen"
-      >
-        <span className="font-medium">{c.label}</span>
-        <span aria-hidden>❌</span>
-      </Link>
-    );
-  };
+  pushChip(voucher === "yes" ? "Met voucher" : "Zonder voucher", "voucher", voucher);
+  const moreFilterCount = chipItems.filter((c) => !["q", "method", "shop"].includes(c.param)).length;
 
   const resetHref = qsWith(qsBase, {
-    q: null,
-    from: null,
-    to: null,
-    order: null,
-    customer: null,
-    model: null,
-    variant: null,
-    status: null,
-    method: null,
-    price_min: null,
-    price_max: null,
-    city: null,
-    shop: null,
-    voucher: null,
-    page: "1",
+    q: null, from: null, to: null, order: null, customer: null, model: null, variant: null,
+    status: null, method: null, price_min: null, price_max: null, city: null, shop: null,
+    voucher: null, stage: null, late: null, page: "1",
   });
 
   const fallbackTrackingUrl = (code?: string | null) =>
-    code
-      ? `https://tracking.sendcloud.com/tracking/${encodeURIComponent(code)}`
-      : null;
+    code ? `https://tracking.sendcloud.com/tracking/${encodeURIComponent(code)}` : null;
+
+  const sortLink = (col: string, label: string) => (
+    <a href={makeSortHref(col)} className={styles.sort} aria-current={sort === col ? "true" : undefined}>
+      {label}
+      {sort === col && <span aria-hidden="true">{dir === "asc" ? " ↑" : " ↓"}</span>}
+    </a>
+  );
+
+  const editable = (s: Status | null) => canWriteLeads && s !== "cancelled" && s !== "check_passed" && s !== "done";
 
   return (
-    <div className={styles.workspace}>
-      <div className="leads-header">
-        <div><div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold">Buyback leads</h1>
-          <Link
-            href="/admin/leads/help"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-gray-300 bg-white text-sm font-semibold hover:bg-gray-50"
-            title="Help voor Leads"
-            aria-label="Help voor Leads"
-          >
-            ?
-          </Link>
-        </div><p>{total} leads{hasActiveFilters ? " in deze selectie" : ""} · Pagina {page} van {totalPages}</p></div>
+    <div className={`${styles.workspace} ${uiFont.className}`}>
+      <header className={styles.head}>
+        <div className={styles.headTitle}>
+          <h1>Buyback leads</h1>
+          <p>
+            {openCount} open leads, samen {euro(openValue)} aan uit te betalen bedragen.
+            {lateCount > 0 && (
+              <>
+                {" "}
+                <Link href={pipeHref({ late: "1" })} className={styles.lateLink}>
+                  {lateCount} {lateCount === 1 ? "lead wacht" : "leads wachten"} te lang
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
+        <nav className={styles.headActions} aria-label="Leads-pagina's">
+          {(adminUser as any)?.role === "admin" && <Link href="/admin/leads/analytics" className="bb-btn">Analyse</Link>}
+          {(adminUser as any)?.role === "admin" && <Link href="/admin/leads/trustpilot" className="bb-btn">Trustpilot</Link>}
+          <Link href="/admin/leads/help" className="bb-btn">Help</Link>
+        </nav>
+      </header>
 
-        <div className="leads-header-actions">
-          {adminUser?.role === "admin" && <Link href="/admin/leads/trustpilot" className={btnCls}>Trustpilot</Link>}
-           {(adminUser as any).role === "admin" && (
-            <Link href="/admin/leads/analytics" className="bb-btn h-9 text-xs px-3">
-              Analyse
+      <nav className={styles.pipeline} aria-label="Fases van een lead">
+        <Link href={pipeHref({})} className={styles.stageAll} aria-current={allOpenActive ? "page" : undefined}>
+          <span className={styles.stageNum}>{openCount}</span>
+          <span className={styles.stageLabel}>Alle open</span>
+        </Link>
+        <ol className={styles.track}>
+          {STAGES.map((st) => (
+            <li key={st.key} data-stage={st.key}>
+              <Link href={pipeHref({ stage: st.key })} className={styles.stage} aria-current={stageDef?.key === st.key ? "page" : undefined} title={st.hint}>
+                <span className={styles.stageNum}>{stageCount[st.key] ?? 0}</span>
+                <span className={styles.stageLabel}>{st.label}</span>
+                <span className={styles.stageHint}>{st.hint}</span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+        <div className={styles.side}>
+          {SIDE_STAGES.map((st) => (
+            <Link key={st.key} href={pipeHref({ stage: st.key })} className={styles.sideLink} data-stage={st.key} aria-current={stageDef?.key === st.key ? "page" : undefined}>
+              {st.label} <strong>{stageCount[st.key] ?? 0}</strong>
             </Link>
-          )}
-          <Link href="/admin/leads/help" className="bb-btn h-9 text-xs px-3">
-            Help
-          </Link>
-          <Link href="/admin" className={btnCls}>
-            ← Terug
+          ))}
+          <Link href={pipeHref({ late: "1" })} className={styles.sideLink} data-stage="late" aria-current={late ? "page" : undefined}>
+            Te laat <strong>{lateCount}</strong>
           </Link>
         </div>
-      </div>
+      </nav>
 
-      <div className="space-y-2">
-        {chipItems.length > 0 && (
-          <div className="leads-filter-chips flex flex-wrap gap-2 items-center">
-            <span className="text-xs text-gray-500">Actieve filters:</span>
-            {chipItems.map(chip)}
-            <Link
-              href={resetHref}
-              className="text-xs underline text-gray-600 hover:text-gray-900"
-            >
-              Alles wissen
+      <form className={styles.toolbar} role="search">
+        {stageDef && <input type="hidden" name="stage" value={stageDef.key} />}
+        {late && <input type="hidden" name="late" value="1" />}
+        <input type="hidden" name="sort" value={sort} />
+        <input type="hidden" name="dir" value={dir} />
+        <label className={styles.search}>
+          <span className="sr-only">Zoeken</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          <input name="q" defaultValue={q} placeholder="Zoek op ordernummer, naam, e-mail, telefoon, model of stad" />
+        </label>
+        <select name="method" defaultValue={method} aria-label="Levering">
+          <option value="">Verzenden en binnenbrengen</option>
+          <option value="ship">Alleen verzenden</option>
+          <option value="dropoff">Alleen binnenbrengen</option>
+        </select>
+        <select name="shop" defaultValue={shop} aria-label="Winkel">
+          <option value="">{shops.length ? "Alle winkels" : shopsErr ? "Winkels niet geladen" : "Alle winkels"}</option>
+          {shops.map((s) => (
+            <option key={s.id} value={s.name}>{s.city ? `${s.name} (${s.city})` : s.name}</option>
+          ))}
+        </select>
+        <details className={styles.more} open={moreFilterCount > 0 ? true : undefined}>
+          <summary>Meer filters{moreFilterCount > 0 ? ` (${moreFilterCount})` : ""}</summary>
+          <div className={styles.moreGrid}>
+            <label>Van<input type="date" name="from" defaultValue={from} /></label>
+            <label>Tot<input type="date" name="to" defaultValue={to} /></label>
+            <label>Ordernummer<input name="order" defaultValue={order} placeholder="BB00000720" /></label>
+            <label>Klant<input name="customer" defaultValue={customer} placeholder="Naam, e-mail of telefoon" /></label>
+            <label>Model<input name="model" defaultValue={modelF} placeholder="iPhone 15" /></label>
+            <label>Opslag (GB)<input name="variant" defaultValue={variant} inputMode="numeric" placeholder="128" /></label>
+            <label>Status
+              <select name="status" defaultValue={statusF}>
+                <option value="">Alle statussen</option>
+                {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </label>
+            <label>Bedrag vanaf (€)<input name="price_min" defaultValue={priceMin} inputMode="decimal" /></label>
+            <label>Bedrag tot (€)<input name="price_max" defaultValue={priceMax} inputMode="decimal" /></label>
+            <label>Stad<input name="city" defaultValue={cityF} /></label>
+            <label>Uitbetaling
+              <select name="voucher" defaultValue={voucher}>
+                <option value="">Voucher en overschrijving</option>
+                <option value="yes">Alleen voucher</option>
+                <option value="no">Alleen overschrijving</option>
+              </select>
+            </label>
+            <label>Per pagina
+              <select name="limit" defaultValue={String(limit)}>
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <button className="bb-btn primary" type="submit">Zoeken</button>
+      </form>
+
+      {(chipItems.length > 0 || stageDef || late) && (
+        <div className={styles.chips}>
+          {chipItems.map((c) => (
+            <Link key={`${c.param}:${c.value}`} href={qsWith(qsBase, { [c.param]: null, page: "1" })} className={styles.chip} title="Filter verwijderen">
+              {c.label}<span aria-hidden="true">×</span>
             </Link>
+          ))}
+          <Link href={resetHref} className={styles.clear}>Alle filters wissen</Link>
+        </div>
+      )}
+
+      {searchParams.msg === "forbidden:cancel_admin_only" && (
+        <div role="alert" className={styles.alert}>Alleen een admin kan een lead op Geannuleerd zetten. De status is niet gewijzigd.</div>
+      )}
+      {searchParams.msg === "lead_validation_failed" && (
+        <div role="alert" className={styles.alert}>{leadValidationMessage(searchParams.fields)}</div>
+      )}
+
+      <section className={styles.list} aria-label="Leads">
+        <div className={styles.listHead} aria-hidden="true">
+          <span>{sortLink("created_at", "Lead")}</span>
+          <span>Klant</span>
+          <span>{sortLink("model", "Toestel")}</span>
+          <span className={styles.right}>{sortLink("final_price_cents", "Bedrag")}</span>
+          <span>{sortLink("status", "Status en volgende stap")}</span>
+        </div>
+
+        {(data ?? []).map((lead) => {
+          const shownCents = effectiveFinalCents(lead);
+          const overdue = isStatusOverdue(lead.status, lead.created_at);
+          const overdueThreshold = overdueThresholdHours(lead.status);
+          const elapsedHours = hoursSinceCreated(lead.created_at);
+          const overdueTitle =
+            overdue && overdueThreshold != null && elapsedHours != null
+              ? `Te lang in deze status: ${elapsedHours} uur sinds aanmelding, de grens is ${overdueThreshold} uur`
+              : undefined;
+          const curr = (lead.status ?? "new") as Status;
+          const stage = stageOf(curr);
+          const isFinal = curr === "done" || curr === "cancelled";
+          const trans = isFinal
+            ? []
+            : allowedTransitions(curr, {
+                customer_number: lead.customer_number,
+                sku: lead.sku,
+                imei_sn: lead.imei_sn,
+                delivery_method: lead.delivery_method,
+              }).filter((t) => t.ok || ["check_passed", "check_failed_technical", "check_failed_grading"].includes(t.value));
+          const trackingHref = lead.tracking_url || fallbackTrackingUrl(lead.tracking_code);
+          let labelHref: string | null = null;
+          if (lead.label_pdf_url) {
+            labelHref = /^https?:\/\//i.test(lead.label_pdf_url)
+              ? lead.label_pdf_url
+              : `/api/admin/sendcloud/label?parcel_id=${encodeURIComponent(lead.label_pdf_url)}`;
+          }
+          const canEditStatusBase = canWriteLeads && !isFinal && trans.length > 0;
+          const saveDisabled = !canEditStatusBase || (curr === "check_passed" && !canFinalizeLeads);
+          const shippingVisible = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received", "check_passed", "check_failed_technical", "check_failed_grading", "done"].includes(curr);
+          const canResync = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received"].includes(curr) && !lead.tracking_code && !lead.tracking_url && !lead.label_pdf_url;
+          const via = channelLabel(lead.channel);
+          const history = Array.isArray(lead.status_history) ? lead.status_history.filter(Boolean) : [];
+
+          return (
+            <article key={lead.id} className={styles.row} data-stage={stage} data-late={overdue ? "true" : undefined}>
+              <div className={styles.cLead}>
+                <div className={styles.code}>
+                  {lead.order_code ?? "—"}
+                  {lead.source === "test" && <span className={styles.testTag}>test</span>}
+                </div>
+                <div className={styles.when} title={lead.created_at ?? undefined}>
+                  {ago(lead.created_at)}, {fmtDate(lead.created_at)}
+                </div>
+                <div className={styles.tags}>
+                  <span className={styles.tag} data-kind={lead.delivery_method ?? "none"}>
+                    {lead.delivery_method === "ship" ? "Verzenden" : lead.delivery_method === "dropoff" ? `Binnenbrengen${lead.shop_location ? `, ${lead.shop_location}` : ""}` : "Levering onbekend"}
+                  </span>
+                  <span className={styles.tag} data-kind={lead.wants_voucher ? "voucher" : "transfer"}>
+                    {lead.wants_voucher ? "Voucher" : "Overschrijving"}
+                  </span>
+                  {via && <span className={styles.tag} data-kind="via" title="Herkomst van deze lead">via {via}</span>}
+                </div>
+                {history.length > 0 && (
+                  <details className={styles.log}>
+                    <summary>Geschiedenis ({history.length})</summary>
+                    <ol>
+                      {history.map((h, i) => {
+                        const anyH: any = h;
+                        const t = anyH.type as string | undefined;
+                        const label =
+                          t === "status" ? statusLabel(anyH.to as Status | null)
+                          : t === "price" ? `Bedrag ${euro(Number(anyH.to ?? 0))}`
+                          : t === "device" ? "Toestelgegevens aangepast"
+                          : t ? `Wijziging (${t})` : "Wijziging";
+                        return (
+                          <li key={`${lead.id}-hist-${i}`}>
+                            <span>{label}</span>
+                            <small>{fmtDate(anyH.at ?? undefined)}{anyH.by ? `, ${anyH.by}` : ""}</small>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </details>
+                )}
+              </div>
+
+              <div className={styles.cCustomer}>
+                <CustomerCell
+                  id={lead.id}
+                  customer_number={lead.customer_number}
+                  iban={lead.iban}
+                  last_name={lead.last_name}
+                  first_name={lead.first_name}
+                  street={lead.street}
+                  house_number={lead.house_number}
+                  postal_code={lead.postal_code}
+                  city={lead.city}
+                  country={lead.country}
+                  phone={lead.phone}
+                  email={lead.email}
+                  canEdit={editable(lead.status)}
+                />
+              </div>
+
+              <div className={styles.cDevice}>
+                <DeviceCell
+                  id={lead.id}
+                  labelReady={labelReadiness[lead.id]?.canPrint ?? false}
+                  labelIssues={labelReadiness[lead.id]?.issues ?? []}
+                  partsWarning={labelReadiness[lead.id]?.partsWarning ?? ""}
+                  model={lead.model}
+                  variant={lead.variant}
+                  capacity_gb={lead.capacity_gb}
+                  sku={lead.sku}
+                  imei_sn={lead.imei_sn}
+                  questions_answers_html={lead.questions_answers_html}
+                  battery_percentage={lead.battery_percentage}
+                  used_parts_skus={lead.used_parts_skus}
+                  status={lead.status as Status | null}
+                  canEdit={editable(lead.status)}
+                />
+              </div>
+
+              <div className={styles.cPrice}>
+                {editable(lead.status) ? (
+                  <form action={updateLeadInlineAction} className={styles.priceForm}>
+                    <input type="hidden" name="id" value={lead.id} />
+                    <input type="hidden" name="change_type" value="price" />
+                    <input type="hidden" name="update_voucher_price_too" value="1" />
+                    <input type="hidden" name="previous_final_price_cents" value={shownCents ?? ""} />
+                    <label className={styles.priceInput}>
+                      <span aria-hidden="true">€</span>
+                      <input name="final_price_eur" defaultValue={((shownCents ?? 0) / 100).toString()} inputMode="decimal" aria-label={`Bedrag voor ${lead.order_code ?? "deze lead"}`} />
+                    </label>
+                    <button className="bb-btn" type="submit">Bedrag opslaan</button>
+                  </form>
+                ) : (
+                  <div className={styles.amount}>{euro(shownCents)}</div>
+                )}
+              </div>
+
+              <div className={styles.cStatus}>
+                {isFinal || !canWriteLeads ? (
+                  <div className={styles.statusFinal} data-stage={stage}>
+                    <strong>{statusLabel(curr)}</strong>
+                    {curr === "cancelled" && lead.cancel_reason && <span>{lead.cancel_reason}</span>}
+                    {overdueTitle && <span className={styles.lateNote}>{overdueTitle}</span>}
+                  </div>
+                ) : (
+                  <>
+                    {overdueTitle && <p className={styles.lateNote}>{overdueTitle}</p>}
+                    <LeadStatusForm
+                      key={`${lead.id}:${lead.updated_at}`}
+                      id={lead.id}
+                      currentStatus={curr}
+                      currentLabel={statusLabel(curr)}
+                      options={trans.map((t) => ({
+                        value: t.value,
+                        label: t.value === "cancelled" && !canCancelLeads ? `${t.label} (alleen admin)` : t.label,
+                        disabled: (curr === "check_passed" && (t.value === "done" || t.value === "cancelled") && !canFinalizeLeads) || (t.value === "cancelled" && !canCancelLeads),
+                      }))}
+                      savedFields={{ model: lead.model, customer_number: lead.customer_number, sku: lead.sku, imei_sn: lead.imei_sn, battery_percentage: lead.battery_percentage, used_parts_skus: lead.used_parts_skus }}
+                      canSave={!saveDisabled}
+                      cancelReason={lead.cancel_reason ?? null}
+                    />
+                  </>
+                )}
+                {(shippingVisible || canResync) && (
+                  <div className={styles.ship}>
+                    {trackingHref ? (
+                      <a href={trackingHref} target="_blank" rel="noopener noreferrer" className="bb-btn">Pakket volgen</a>
+                    ) : (
+                      <span className={styles.muted}>Nog geen tracking</span>
+                    )}
+                    {labelHref && (
+                      <a href={labelHref} target="_blank" rel="noopener noreferrer" className="bb-btn">Verzendlabel</a>
+                    )}
+                    {canResync && (
+                      <form action={resyncSendcloudLabelAction}>
+                        <input type="hidden" name="id" value={lead.id} />
+                        <button type="submit" className="bb-btn" title="Label en tracking opnieuw ophalen en de mail opnieuw sturen">Label opnieuw ophalen</button>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </div>
+            </article>
+          );
+        })}
+
+        {(!data || data.length === 0) && (
+          <div className={styles.empty}>
+            <strong>Geen leads in deze selectie.</strong>
+            <span>Pas de zoekterm of filters aan, of <Link href={resetHref}>toon alle open leads</Link>.</span>
           </div>
         )}
+      </section>
 
-        <details className="leads-filters" open>
-          <summary className="leads-panel-heading"><span>
-            Filters{" "}
-            {hasActiveFilters ? (
-              <span className="text-xs text-gray-500">
-                ({chipItems.length} actief)
-              </span>
-            ) : null}</span><span className="leads-chevron" aria-hidden="true">›</span>
-          </summary>
-
-          <form className="leads-filter-form">
-            {Object.entries(qsBase).map(([k, v]) =>
-              ![
-                "q",
-                "from",
-                "to",
-                "order",
-                "customer",
-                "model",
-                "variant",
-                "status",
-                "method",
-                "price_min",
-                "price_max",
-                "city",
-                "shop",
-                "voucher",
-                "limit",
-                "page",
-              ].includes(k) ? (
-                <input key={k} type="hidden" name={k} value={v} />
-              ) : null
-            )}
-
-            <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
-              <input
-                name="q"
-                defaultValue={q}
-                placeholder="Zoek overal…"
-                className={inputCls}
-              />
-              <input
-                type="date"
-                name="from"
-                defaultValue={from}
-                className={inputCls}
-              />
-              <input
-                type="date"
-                name="to"
-                defaultValue={to}
-                className={inputCls}
-              />
-
-              <input
-                name="order"
-                defaultValue={order}
-                placeholder="Order ID"
-                className={inputCls}
-              />
-              <input
-                name="customer"
-                defaultValue={customer}
-                placeholder="Klant (naam/email/tel)"
-                className={inputCls}
-              />
-              <input
-                name="model"
-                defaultValue={modelF}
-                placeholder="Model"
-                className={inputCls}
-              />
-              <input
-                name="variant"
-                defaultValue={variant}
-                placeholder="GB"
-                className={inputCls}
-              />
-
-              <select
-                name="status"
-                defaultValue={statusF}
-                className={selectCls}
-              >
-                <option value="">Status</option>
-                {STATUS_OPTIONS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-
-              <select name="method" defaultValue={method} className={selectCls}>
-                <option value="">Methode</option>
-                <option value="ship">Verzenden</option>
-                <option value="dropoff">Binnenbrengen</option>
-              </select>
-
-              <input
-                name="price_min"
-                defaultValue={priceMin}
-                placeholder="€ min"
-                className={inputCls}
-                inputMode="decimal"
-              />
-              <input
-                name="price_max"
-                defaultValue={priceMax}
-                placeholder="€ max"
-                className={inputCls}
-                inputMode="decimal"
-              />
-              <input
-                name="city"
-                defaultValue={cityF}
-                placeholder="Stad"
-                className={inputCls}
-              />
-
-              <select name="shop" defaultValue={shop} className={selectCls}>
-                <option value="">
-                  {shops.length
-                    ? "Alle winkels"
-                    : shopsErr
-                    ? "Winkels niet geladen"
-                    : "Winkels laden…"}
-                </option>
-                {shops.map((s) => (
-                  <option key={s.id} value={s.name}>
-                    {s.city ? `${s.name} (${s.city})` : s.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                name="voucher"
-                defaultValue={voucher}
-                className={selectCls}
-              >
-                <option value="">Voucher</option>
-                <option value="yes">Ja</option>
-                <option value="no">Nee/ontbreekt</option>
-              </select>
-
-              <select
-                name="limit"
-                defaultValue={String(limit)}
-                className={selectCls}
-              >
-                <option value="25">25/p</option>
-                <option value="50">50/p</option>
-                <option value="100">100/p</option>
-              </select>
-
-              <div className="col-span-2 sm:col-span-1 flex gap-2">
-                <button className={`${btnCls} primary`} type="submit">
-                  Filter
-                </button>
-                <Link href={resetHref} className={`${btnCls} subtle`}>
-                  Reset
-                </Link>
-              </div>
-            </div>
-          </form>
-        </details>
-      </div>
-
-      {searchParams.msg === 'forbidden:cancel_admin_only' && (
-        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          Alleen een admin kan een lead op Geannuleerd zetten. De status is niet gewijzigd.
-        </div>
+      {totalPages > 1 && (
+        <nav className={styles.pager} aria-label="Paginering">
+          {page > 1 ? <Link className="bb-btn" href={pageHref(page - 1)}>Vorige</Link> : <span className="bb-btn" aria-disabled="true">Vorige</span>}
+          <span>Pagina {page} van {totalPages}, {total} leads</span>
+          {page < totalPages ? <Link className="bb-btn" href={pageHref(page + 1)}>Volgende</Link> : <span className="bb-btn" aria-disabled="true">Volgende</span>}
+        </nav>
       )}
-
-      {searchParams.msg === 'lead_validation_failed' && (
-        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          {leadValidationMessage(searchParams.fields)}
-        </div>
-      )}
-
-      <div className="leads-table-panel"><div className="leads-panel-heading"><strong>Leadoverzicht</strong><span className="text-[11px] font-normal text-slate-500">{data?.length ?? 0} getoond van {total}</span></div>
-        <table className="w-full text-sm border border-gray-200">
-          <thead className="bg-gray-50">
-            <tr className="text-left text-gray-700">
-              <th className="px-3 py-2 border-b border-r border-gray-200 w-[200px]">
-                <a
-                  href={makeSortHref("created_at")}
-                  className="font-semibold hover:underline"
-                >
-                  Order ID
-                </a>
-                <div className="text-[11px] text-gray-500">
-                  klik om orderdetails te tonen
-                </div>
-              </th>
-              <th className="px-3 py-2 border-b border-r border-gray-200 w-[120px]">
-                <a
-                  href={makeSortHref("created_at")}
-                  className="font-semibold hover:underline"
-                >
-                  Datum
-                </a>
-              </th>
-              <th className="px-3 py-2 border-b border-r border-gray-200 w-[260px]">
-                <span className="font-semibold">Klant</span>
-              </th>
-              <th className="px-3 py-2 border-b border-r border-gray-200 w-[240px]">
-                <a
-                  href={makeSortHref("model")}
-                  className="font-semibold hover:underline"
-                >
-                  Model
-                </a>
-              </th>
-              <th className="px-3 py-2 border-b border-r border-gray-200 w-[150px] min-w-[130px] text-right">
-                <a
-                  href={makeSortHref("final_price_cents")}
-                  className="font-semibold hover:underline"
-                >
-                  Prijs (€)
-                </a>
-              </th>
-              <th className="px-3 py-2 border-b border-gray-200 w-[240px]">
-                <span className="font-semibold">Status</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(data ?? []).map((lead, idx) => {
-              const shownCents = effectiveFinalCents(lead);
-              const overdue = isStatusOverdue(lead.status, lead.created_at);
-              const overdueThreshold = overdueThresholdHours(lead.status);
-              const elapsedHours = hoursSinceCreated(lead.created_at);
-              const overdueTitle =
-                overdue && overdueThreshold != null && elapsedHours != null
-                  ? `Te lang in huidige opvolgstatus • Verstreken sinds aanmelding: ${elapsedHours} uur • Drempel: ${overdueThreshold} uur`
-                  : undefined;
-
-              return (
-                <tr
-                  key={lead.id}
-                  className={`border-t border-gray-200 ${
-                    idx % 2 === 0 ? "bg-gray-50" : "bg-green-50"
-                  }`}
-                >
-                  <td className="px-3 py-2 border-r border-gray-200 align-top">
-                    <details className="group">
-                      <summary className="cursor-pointer flex items-center gap-2">
-                        <span className="inline-block transition-transform group-open:-rotate-180">
-                          ▾
-                        </span>
-                        <div>
-                          <div className="font-mono">
-                            {lead.order_code ?? "—"}
-                            {lead.source === "test" && (
-                              <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">TEST</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-gray-500 flex items-center gap-2 whitespace-nowrap">
-                            <span>
-                              {lead.delivery_method === "ship"
-                                ? "Verzenden"
-                                : lead.delivery_method === "dropoff"
-                                ? "Binnenbrengen"
-                                : "—"}
-                            </span>
-                            <span aria-hidden>•</span>
-                            {lead.wants_voucher ? (
-                              <span className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-yellow-100 text-yellow-800">
-                                Voucher
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-green-100 text-green-800">
-                                Overschrijving
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </summary>
-                      <div className="mt-2 text-xs leading-5 space-y-1">
-                        <div>
-                          <span className="text-gray-500">Aangemaakt op: </span>
-                          {fmtDate(lead.created_at)}
-                        </div>
-
-                        {Array.isArray(lead.status_history) &&
-                          lead.status_history.length > 0 && (
-                            <div className="mt-1">
-                              <div className="text-gray-500 mb-0.5">Log:</div>
-                              <ul className="space-y-0.5">
-                                {lead.status_history
-                                  .filter((h) => h)
-                                  .map((h, i) => {
-                                    const anyH: any = h;
-                                    const t = anyH.type as string | undefined;
-
-                                    let label: string;
-
-                                    if (t === "status") {
-                                      label = `Status: ${statusLabel(
-                                        anyH.to as Status | null
-                                      )}`;
-                                    } else if (t === "price") {
-                                      const to = Number(anyH.to ?? 0);
-                                      label = `Prijs: €${(to / 100).toFixed(
-                                        2
-                                      )}`;
-                                    } else if (t === "device") {
-                                      label = "Toestel: gegevens aangepast";
-                                    } else {
-                                      label = t ? `Log (${t})` : "Log";
-                                    }
-
-                                    return (
-                                      <li
-                                        key={`${lead.id}-hist-${i}`}
-                                        className="text-[11px] text-gray-700"
-                                      >
-                                        <span className="font-mono">
-                                          {fmtDate(anyH.at ?? undefined)}
-                                        </span>
-                                        {anyH.by && (
-                                          <>
-                                            {" "}
-                                            <span className="text-gray-500">
-                                              •
-                                            </span>{" "}
-                                            <span>{anyH.by}</span>
-                                          </>
-                                        )}
-                                        <span className="text-gray-500"> • </span>
-                                        <span>{label}</span>
-                                      </li>
-                                    );
-                                  })}
-                              </ul>
-                            </div>
-                          )}
-
-                        <div>
-                          <span className="text-gray-500">
-                            Laatst gewijzigd op:{" "}
-                          </span>
-                          {fmtDate(lead.updated_at)}
-                        </div>
-                        <div>
-                          <span className="text-gray-500">Model: </span>
-                          {lead.model ?? "—"}{" "}
-                          {lead.capacity_gb ? `• ${lead.capacity_gb} GB` : ""}
-                        </div>
-                        <div className="text-xs text-gray-500">
-                          {lead.delivery_method === "dropoff"
-                            ? `Winkel: ${lead.shop_location || "—"}`
-                            : "Verzending"}
-                        </div>
-                        <div>
-                          <span className="text-gray-500">Huidige status: </span>
-                          {statusLabel(lead.status)}
-                          {overdue && overdueTitle && (
-                            <button
-                              type="button"
-                              className="inline-flex items-center justify-center ml-2 w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold align-middle cursor-help"
-                              title={overdueTitle}
-                              aria-label={overdueTitle}
-                            >
-                              !
-                            </button>
-                          )}
-                        </div>
-                        {lead.status === "cancelled" && lead.cancel_reason && (
-                          <div>
-                            <span className="text-gray-500">
-                              Reden annulatie:{" "}
-                            </span>
-                            {lead.cancel_reason}
-                          </div>
-                        )}
-                      </div>
-                    </details>
-                  </td>
-
-                  <td className="px-3 py-2 border-r border-gray-175 align-top">
-                    {fmtDate(lead.created_at)}
-                  </td>
-
-                  <td className="px-3 py-2 border-r border-gray-200 align-top">
-                    <CustomerCell
-                      id={lead.id}
-                      customer_number={lead.customer_number}
-                      iban={lead.iban}
-                      last_name={lead.last_name}
-                      first_name={lead.first_name}
-                      street={lead.street}
-                      house_number={lead.house_number}
-                      postal_code={lead.postal_code}
-                      city={lead.city}
-                      country={lead.country}
-                      phone={lead.phone}
-                      email={lead.email}
-                      canEdit={
-                        canWriteLeads &&
-                        lead.status !== "cancelled" &&
-                        lead.status !== "check_passed" &&
-                        lead.status !== "done"
-                      }
-                    />
-                  </td>
-
-                  <td className="px-3 py-2 border-r border-gray-200 align-top max-w-xs">
-                    <DeviceCell
-                      id={lead.id}
-                      labelReady={labelReadiness[lead.id]?.canPrint ?? false}
-                      labelIssues={labelReadiness[lead.id]?.issues ?? []}
-                      partsWarning={labelReadiness[lead.id]?.partsWarning ?? ''}
-                      model={lead.model}
-                      variant={lead.variant}
-                      capacity_gb={lead.capacity_gb}
-                      sku={lead.sku}
-                      imei_sn={lead.imei_sn}
-                      questions_answers_html={lead.questions_answers_html}
-                      battery_percentage={lead.battery_percentage}
-                      used_parts_skus={lead.used_parts_skus}
-                      status={lead.status as Status | null}
-                      canEdit={
-                        canWriteLeads &&
-                        lead.status !== "cancelled" &&
-                        lead.status !== "check_passed" &&
-                        lead.status !== "done"
-                      }
-                    />
-                  </td>
-
-                  <td className="px-3 py-2 border-r border-gray-200 align-top whitespace-nowrap min-w-[130px]">
-                    {canWriteLeads &&
-                    lead.status !== "cancelled" &&
-                    lead.status !== "check_passed" &&
-                    lead.status !== "done" ? (
-                      <form
-                        action={updateLeadInlineAction}
-                        className="flex items-center justify-end gap-2"
-                      >
-                        <input type="hidden" name="id" value={lead.id} />
-                        <input type="hidden" name="change_type" value="price" />
-
-                        <input
-                          type="hidden"
-                          name="update_voucher_price_too"
-                          value="1"
-                        />
-
-                        <input
-                          type="hidden"
-                          name="previous_final_price_cents"
-                          value={shownCents ?? ""}
-                        />
-
-                        <input
-                          name="final_price_eur"
-                          defaultValue={((shownCents ?? 0) / 100).toString()}
-                          className="bb-input h-9 text-xs px-2 py-1 w-24 text-right"
-                          inputMode="decimal"
-                          placeholder="0.00"
-                        />
-                        <button
-                          className="bb-btn subtle h-9 text-xs px-2"
-                          type="submit"
-                          title="Opslaan"
-                        >
-                          💾
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="text-sm text-right">
-                        {shownCents != null ? (shownCents / 100).toFixed(2) : "—"}
-                      </div>
-                    )}
-                  </td>
-
-                  <td className="px-3 py-2 align-top">
-                    {(() => {
-                      const curr = (lead.status ?? "new") as Status;
-
-                      const isFinal = curr === "done" || curr === "cancelled";
-                      const trans = isFinal
-                        ? []
-                        : allowedTransitions(curr, {
-                            customer_number: lead.customer_number,
-                            sku: lead.sku,
-                            imei_sn: lead.imei_sn,
-                            delivery_method: lead.delivery_method,
-                          }).filter((t) => t.ok || ["check_passed", "check_failed_technical", "check_failed_grading"].includes(t.value));
-                      const hasChoices = trans.length > 0;
-
-                      const trackingHref =
-                        lead.tracking_url ||
-                        fallbackTrackingUrl(lead.tracking_code);
-                      const hasTracking = Boolean(trackingHref);
-
-                      let labelHref: string | null = null;
-                      if (lead.label_pdf_url) {
-                        if (/^https?:\/\//i.test(lead.label_pdf_url)) {
-                          labelHref = lead.label_pdf_url;
-                        } else {
-                          labelHref = `/api/admin/sendcloud/label?parcel_id=${encodeURIComponent(
-                            lead.label_pdf_url
-                          )}`;
-                        }
-                      }
-
-                      const canEditStatusBase =
-                        canWriteLeads && !isFinal && hasChoices;
-
-                      const saveDisabled =
-                        !canEditStatusBase ||
-                        (curr === "check_passed" && !canFinalizeLeads);
-
-                      const shippingVisible = [
-                        "label_created",
-                        "reminder_1_ship",
-                        "reminder_2_ship",
-                        "reminder_3_ship",
-                        "shipment_received",
-                        "check_passed",
-                        "check_failed_technical",
-                        "check_failed_grading",
-                        "done",
-                      ].includes(curr);
-
-                      return (
-                        <div className="space-y-1">
-                          {isFinal || !canWriteLeads ? (
-                            <div className="text-sm font-medium text-gray-700">
-                              {curr === "cancelled" ? (
-                                <div className="space-y-0.5">
-                                  <div className="text-red-700 font-semibold">
-                                    Geannuleerd
-                                  </div>
-                                  {lead.cancel_reason && (
-                                    <div className="text-[11px] text-gray-600">
-                                      Reden: {lead.cancel_reason}
-                                    </div>
-                                  )}
-                                </div>
-                              ) : (
-                                <div className="inline-flex items-center gap-2">
-                                  <span>{statusLabel(curr)}</span>
-                                  {overdue && overdueTitle && (
-                                    <button
-                                      type="button"
-                                      className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-red-600 text-white text-[11px] font-bold cursor-help"
-                                      title={overdueTitle}
-                                      aria-label={overdueTitle}
-                                    >
-                                      !
-                                    </button>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <LeadStatusForm
-                              key={`${lead.id}:${lead.updated_at}`}
-                              id={lead.id}
-                              currentStatus={curr}
-                              currentLabel={statusLabel(curr)}
-                              options={trans.map(t => ({value: t.value, label: t.value === 'cancelled' && !canCancelLeads ? `${t.label} (alleen admin)` : t.label, disabled: (curr === 'check_passed' && (t.value === 'done' || t.value === 'cancelled') && !canFinalizeLeads) || (t.value === 'cancelled' && !canCancelLeads)}))}
-                              savedFields={{model: lead.model, customer_number: lead.customer_number, sku: lead.sku, imei_sn: lead.imei_sn, battery_percentage: lead.battery_percentage, used_parts_skus: lead.used_parts_skus}}
-                              canSave={!saveDisabled}
-                              cancelReason={lead.cancel_reason ?? null}
-                              overdueTitle={overdue && overdueTitle ? overdueTitle : undefined}
-                            />
-                          )}
-
-                          {shippingVisible && (
-                            <details className="mt-1 text-[11px]">
-                              <summary className="cursor-pointer select-none text-gray-600 hover:text-gray-900 flex items-center gap-1">
-                                <span>▸</span>
-                                <span>Verzending &amp; label</span>
-                              </summary>
-
-                              <div className="pl-4 mt-1 flex flex-col gap-1">
-                                {hasTracking ? (
-                                  <a
-                                    href={trackingHref!}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center bb-btn h-7 px-2 text-[11px] font-medium"
-                                  >
-                                    Traceer pakket
-                                  </a>
-                                ) : (
-                                  <span className="text-gray-400 italic">
-                                    Nog geen tracking beschikbaar
-                                  </span>
-                                )}
-
-                                {labelHref && (
-                                  <a
-                                    href={labelHref}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center bb-btn h-7 px-2 text-[11px] font-medium"
-                                  >
-                                    Download label
-                                  </a>
-                                )}
-
-                                {lead.delivery_method === "ship" &&
-                                  [
-                                    "label_created",
-                                    "reminder_1_ship",
-                                    "reminder_2_ship",
-                                    "reminder_3_ship",
-                                    "shipment_received",
-                                  ].includes((lead.status ?? "") as Status) &&
-                                  !lead.tracking_code &&
-                                  !lead.tracking_url &&
-                                  !lead.label_pdf_url && (
-                                    <form
-                                      action={resyncSendcloudLabelAction}
-                                      className="inline-flex"
-                                    >
-                                      <input type="hidden" name="id" value={lead.id} />
-                                      <button
-                                        type="submit"
-                                        className="inline-flex items-center bb-btn h-7 px-2 text-[11px] font-medium"
-                                        title="Resync: label + tracking opslaan en mail opnieuw sturen"
-                                        aria-label="Resync label"
-                                      >
-                                        🔄 Resync
-                                      </button>
-                                    </form>
-                                  )}
-                              </div>
-                            </details>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </td>
-                </tr>
-              );
-            })}
-
-            {(!data || data.length === 0) && (
-              <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-gray-500">
-                  Geen resultaten
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="leads-pagination">
-        {page > 1 ? (
-          <Link className="bb-btn h-8 text-xs px-3" href={pageHref(page - 1)}>
-            ← Vorige
-          </Link>
-        ) : (
-          <span className="bb-btn h-8 text-xs px-3" aria-disabled>
-            ← Vorige
-          </span>
-        )}
-        <span className="text-xs text-gray-600">
-          Pagina {page} / {totalPages} • Totaal {total}
-        </span>
-        {page < totalPages ? (
-          <Link className="bb-btn h-8 text-xs px-3" href={pageHref(page + 1)}>
-            Volgende →
-          </Link>
-        ) : (
-          <span className="bb-btn h-8 text-xs px-3" aria-disabled>
-            Volgende →
-          </span>
-        )}
-      </div>
-
-
     </div>
   );
 }
-
-
-
