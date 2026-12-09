@@ -1031,7 +1031,7 @@ export default async function LeadsPage({
           const elapsedHours = hoursSinceCreated(lead.created_at);
           const overdueTitle =
             overdue && overdueThreshold != null && elapsedHours != null
-              ? `Te lang in deze status: ${elapsedHours} uur sinds aanmelding, de grens is ${overdueThreshold} uur`
+              ? `Wacht al ${elapsedHours >= 48 ? `${Math.floor(elapsedHours / 24)} dagen` : `${elapsedHours} uur`}, de grens is ${overdueThreshold >= 48 ? `${overdueThreshold / 24} dagen` : `${overdueThreshold} uur`}`
               : undefined;
           const curr = (lead.status ?? "new") as Status;
           const stage = stageOf(curr);
@@ -1149,7 +1149,7 @@ export default async function LeadsPage({
                       <span aria-hidden="true">€</span>
                       <input name="final_price_eur" defaultValue={((shownCents ?? 0) / 100).toString()} inputMode="decimal" aria-label={`Bedrag voor ${lead.order_code ?? "deze lead"}`} />
                     </label>
-                    <button className="bb-btn" type="submit">Bedrag opslaan</button>
+                    <button className="bb-btn" type="submit">Opslaan</button>
                   </form>
                 ) : (
                   <div className={styles.amount}>{euro(shownCents)}</div>
