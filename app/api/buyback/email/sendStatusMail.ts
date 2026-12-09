@@ -1,5 +1,6 @@
 // app/api/buyback/email/sendStatusMail.ts
 import { Resend } from "resend";
+import { customerMailFrom } from "@/lib/email/sender";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { renderStatusEmail } from "@/lib/email/templates";
 
@@ -158,7 +159,7 @@ function mergeBrandingWithEnv(partial: Partial<BrandingCfg>): BrandingCfg {
   const brand_name =
     partial.brand_name || process.env.MAIL_BRAND_NAME || "Microforce Buyback";
   const brand_color = partial.brand_color || "#0ea5e9";
-  const email_from = process.env.MAIL_FROM || ""; // verplicht via ENV
+  const email_from = customerMailFrom(); // verplicht via ENV, met naam "Microforce"
   const email_reply_to = process.env.MAIL_REPLY_TO || undefined;
   const email_disclaimer = (partial.email_disclaimer ?? undefined) || "";
   const logo_url = (partial.logo_url ?? undefined) || "";

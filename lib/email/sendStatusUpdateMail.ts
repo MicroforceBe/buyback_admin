@@ -2,6 +2,7 @@
 "use server";
 
 import { Resend } from "resend";
+import { customerMailFrom } from "@/lib/email/sender";
 import { normalizeCustomerLabelLink } from "@/lib/security/labelLinks";
 import {
   type BuybackStatus,
@@ -26,7 +27,7 @@ export async function sendStatusUpdateMail(input: StatusMailInput) {
   }
 
   const fromAddress =
-    process.env.MAIL_FROM || "no-reply@microforce-buyback.local";
+    customerMailFrom(process.env.MAIL_FROM || "no-reply@microforce-buyback.local");
   const language = input.language || "nl";
 
   const normalizedLabelUrl = normalizeCustomerLabelLink(input.label_pdf_url);

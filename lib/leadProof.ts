@@ -2,6 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { Resend } from 'resend';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { customerMailFrom } from '@/lib/email/sender';
 
 // Bewijs van eigendom bij een buyback-lead (Olivier 9/12): aankoopfactuur of bewijs volledig afbetaald,
 // plus verklaring op eer dat het toestel van de verkoper is, niet gestolen en niet onder abonnement.
@@ -140,7 +141,8 @@ ${t.body.map((p) => `<p>${esc(p)}</p>`).join('')}
 <p style="color:#4a6074;font-size:13px">${esc(t.valid)}</p>
 <p>${t.bye}</p></div>`;
   const res = await new Resend(key).emails.send({
-    from: process.env.MAIL_FROM || 'no-reply@microforce-buyback.local',
+    from: customerMailFrom(process.env.MAIL_FROM || 'no-reply@microforce-buyback.local'),
+    replyTo: process.env.MAIL_REPLY_TO || undefined,
     to: lead.email,
     subject: styled ? styled.subject : t.subject(lead.order_code ?? ''),
     html,
@@ -156,7 +158,8 @@ export async function sendProofReviewMail(lead: ProofMailLead, key: 'proof_rejec
   const styled = await renderProofMail(lead, opts.token ? proofUrl(opts.token) : '', key, { reason: opts.reason ?? '' });
   if (!styled) throw new Error(`Mailtemplate ${key} ontbreekt.`);
   const res = await new Resend(apiKey).emails.send({
-    from: process.env.MAIL_FROM || 'no-reply@microforce-buyback.local',
+    from: customerMailFrom(process.env.MAIL_FROM || 'no-reply@microforce-buyback.local'),
+    replyTo: process.env.MAIL_REPLY_TO || undefined,
     to: lead.email,
     subject: styled.subject,
     html: styled.html,
