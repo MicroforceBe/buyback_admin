@@ -1247,6 +1247,9 @@ export default async function LeadsPage({
                         ))}
                       </ul>
                     )}
+                    {proofFiles.length > 0 && (
+                      <p className={styles.proofTip}>Open een pdf in de browser. Niet downloaden en openen in Acrobat.</p>
+                    )}
                     {lead.proof_declared_at && (
                       <p className={styles.proofDecl}>Verklaring op eer bevestigd door {lead.proof_declared_name || "de verkoper"}, {fmtDate(lead.proof_declared_at)}.</p>
                     )}

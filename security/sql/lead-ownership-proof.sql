@@ -18,3 +18,6 @@ comment on column public.buyback_catalog.proof_suggested is 'Bij leads van dit m
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('lead-proofs', 'lead-proofs', false, 10485760, array['image/jpeg','image/png','image/webp','image/heic','image/heif','application/pdf'])
 on conflict (id) do nothing;
+
+-- 9/12: strengere opslag. Alleen jpg (foto's worden in de browser omgezet) en pdf, max. 5 MB.
+update storage.buckets set file_size_limit = 5242880, allowed_mime_types = array['image/jpeg','application/pdf'] where id = 'lead-proofs';
