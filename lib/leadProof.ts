@@ -6,9 +6,10 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 // Bewijs van eigendom bij een buyback-lead (Olivier 9/12): aankoopfactuur of bewijs volledig afbetaald,
 // plus verklaring op eer dat het toestel van de verkoper is, niet gestolen en niet onder abonnement.
 export const PROOF_BUCKET = 'lead-proofs';
-export const PROOF_MAX_FILES = 6;
-export const PROOF_MAX_BYTES = 10 * 1024 * 1024;
-export const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
+export const PROOF_MAX_FILES = 3;
+export const PROOF_MAX_BYTES = 5 * 1024 * 1024;
+// Foto's worden in de browser omgezet naar jpg (max. 2000 px, zonder gps-gegevens). Alleen jpg en pdf komen in de opslag.
+export const PROOF_TYPES = ['image/jpeg', 'application/pdf'];
 export const PROOF_VALID_DAYS = 30;
 export type ProofStatus = 'requested' | 'received' | 'approved' | 'rejected';
 export type ProofFile = { path: string; name: string; size: number; type: string; uploaded_at: string };

@@ -15,6 +15,22 @@ export async function leadForProofToken(token: string) {
   return data;
 }
 
+// Kijkt naar de echte inhoud, niet naar de opgegeven naam of het type (Olivier 9/12).
+const PDF_RISKY = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|RichMedia|XFA|SubmitForm|ImportData|GoToR)\b/;
+async function checkProofFile(path: string): Promise<{ type: string; size: number } | null> {
+  const { data, error } = await supabaseAdmin.storage.from(PROOF_BUCKET).download(path);
+  if (error || !data) return null;
+  const buf = Buffer.from(await data.arrayBuffer());
+  if (!buf.length || buf.length > PROOF_MAX_BYTES) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { type: 'image/jpeg', size: buf.length };
+  if (buf.subarray(0, 5).toString('latin1') === '%PDF-') {
+    // Pdf's met scripts, ingesloten bestanden of acties die iets openen of versturen, weigeren we.
+    if (PDF_RISKY.test(buf.toString('latin1'))) return null;
+    return { type: 'application/pdf', size: buf.length };
+  }
+  return null;
+}
+
 const safeName = (n: string) => n.normalize('NFKD').replace(/[^\w.-]+/g, '_').replace(/_+/g, '_').slice(-80) || 'bestand';
 
 export async function prepareProofUpload(token: string, files: { name: string; size: number; type: string }[]) {
@@ -40,11 +56,22 @@ export async function finalizeProofUpload(token: string, input: { files: { path:
   if (!input?.declared || name.length < 3) return { error: 'declaration' as const };
   const files = Array.isArray(input.files) ? input.files : [];
   if (!files.length || files.some((f) => typeof f.path !== 'string' || !f.path.startsWith(`${lead.id}/`))) return { error: 'count' as const };
-  // Alleen bestanden die echt in de opslag staan, tellen mee.
+  const prevPaths = new Set(((Array.isArray(lead.proof_files) ? lead.proof_files : []) as ProofFile[]).map((f) => f.path));
+  if (files.some((f) => prevPaths.has(f.path))) return { error: 'count' as const };
+  // Alleen bestanden die echt in de opslag staan en waarvan de inhoud echt jpg of pdf is, tellen mee.
   const { data: listed } = await supabaseAdmin.storage.from(PROOF_BUCKET).list(lead.id, { limit: 100 });
   const present = new Set((listed ?? []).map((o) => `${lead.id}/${o.name}`));
   const now = new Date().toISOString();
-  const added: ProofFile[] = files.filter((f) => present.has(f.path)).map((f) => ({ path: f.path, name: String(f.name).slice(0, 200), size: Number(f.size) || 0, type: String(f.type), uploaded_at: now }));
+  const added: ProofFile[] = [];
+  for (const f of files) {
+    if (!present.has(f.path)) continue;
+    const checked = await checkProofFile(f.path);
+    if (!checked) {
+      await supabaseAdmin.storage.from(PROOF_BUCKET).remove(files.map((x) => x.path));
+      return { error: 'type' as const };
+    }
+    added.push({ path: f.path, name: String(f.name).slice(0, 200), size: checked.size, type: checked.type, uploaded_at: now });
+  }
   if (!added.length) return { error: 'server' as const };
   const prev = (Array.isArray(lead.proof_files) ? lead.proof_files : []) as ProofFile[];
   const hist = Array.isArray(lead.status_history) ? lead.status_history : [];
