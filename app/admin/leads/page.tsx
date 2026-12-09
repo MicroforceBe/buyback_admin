@@ -181,6 +181,8 @@ const NOTICES: Record<string, { tone: "ok" | "error"; text: string }> = {
   proof_approved: { tone: "ok", text: "Bewijs goedgekeurd en de verkoper heeft een mail gekregen. De lead kan naar Goedgekeurd en Afgewerkt." },
   proof_rejected: { tone: "ok", text: "Bewijs afgekeurd. De verkoper kreeg een mail met de reden en een nieuwe uploadlink." },
   proof_required: { tone: "error", text: "Deze lead kan pas naar Goedgekeurd of Afgewerkt als het bewijs van eigendom goedgekeurd is." },
+  proof_device_not_received: { tone: "error", text: "Bewijs nog niet goedgekeurd: het toestel is nog niet binnen." },
+  proof_serial_missing: { tone: "error", text: "Bewijs nog niet goedgekeurd: vul eerst het serienummer of IMEI van het toestel in." },
   proof_store_incomplete: { tone: "error", text: "Kies welk bewijs getoond werd, vink aan dat serienummer of IMEI overeenkomt en dat de verkoper de verklaring bevestigde." },
   proof_reject_reason_required: { tone: "error", text: "Kies een reden. Bij Andere reden schrijf je de tekst voor de klant zelf." },
   proof_not_received: { tone: "error", text: "Er is nog geen bewijs ontvangen om na te kijken." },
@@ -1108,6 +1110,9 @@ export default async function LeadsPage({
           const proof = lead.proof_status ?? null;
           const proofAdvised = !proof && !isFinal && proofSuggested.has(String(lead.model ?? "").trim().toLowerCase());
           const proofBlocks = !!proof && proof !== "approved";
+          const proofApproveBlock = !["received_store", "shipment_received", "check_failed_technical", "check_failed_grading"].includes(String(curr))
+            ? "Goedkeuren kan pas als het toestel binnen is."
+            : !(lead.imei_sn ?? "").trim() ? "Goedkeuren kan pas als het serienummer of IMEI van het toestel ingevuld is." : null;
           const proofFiles = Array.isArray(lead.proof_files) ? lead.proof_files : [];
 
           return (
@@ -1260,12 +1265,14 @@ export default async function LeadsPage({
                     {lead.proof_declared_at && (
                       <p className={styles.proofDecl}>Verklaring op eer bevestigd door {lead.proof_declared_name || "de verkoper"}, {fmtDate(lead.proof_declared_at)}.</p>
                     )}
+                    {canWriteLeads && proof === "received" && proofApproveBlock && <p className={styles.proofTip}>{proofApproveBlock}</p>}
+                    {canWriteLeads && proof === "received" && !proofApproveBlock && <p className={styles.proofTip}>Vergelijk het serienummer of IMEI op het bewijs met {lead.imei_sn} voor je goedkeurt.</p>}
                     {canWriteLeads && proof === "received" && (
                       <div className={styles.proofActions}>
                         <form action={reviewProofAction}>
                           <input type="hidden" name="id" value={lead.id} />
                           <input type="hidden" name="decision" value="approved" />
-                          <button type="submit" className="bb-btn primary">Bewijs goedkeuren</button>
+                          <button type="submit" className="bb-btn primary" disabled={!!proofApproveBlock} title={proofApproveBlock ?? "Vergelijk eerst het serienummer of IMEI op het bewijs met het toestel"}>Bewijs goedkeuren</button>
                         </form>
                         <form action={reviewProofAction} className={styles.rejectForm}>
                           <input type="hidden" name="id" value={lead.id} />
@@ -1295,7 +1302,8 @@ export default async function LeadsPage({
                             <label><input type="radio" name="kind" value="paid_off" /> Bewijs volledig afbetaald</label>
                             <label><input type="checkbox" name="serial" required /> Serienummer of IMEI op het bewijs komt overeen met het toestel</label>
                             <label><input type="checkbox" name="declared" required /> Verkoper bevestigt: toestel is van hem, niet gestolen, niet onder abonnement</label>
-                            <button type="submit" className="bb-btn primary">Bewijs goedkeuren</button>
+                            {proofApproveBlock && <p className={styles.proofTip}>{proofApproveBlock}</p>}
+                            <button type="submit" className="bb-btn primary" disabled={!!proofApproveBlock} title={proofApproveBlock ?? "Vergelijk eerst het serienummer of IMEI op het bewijs met het toestel"}>Bewijs goedkeuren</button>
                           </form>
                         </details>
                       </div>

@@ -8,13 +8,19 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { newProofToken, sendProofRequestMail, sendProofReviewMail, proofLang, PROOF_REJECT_REASONS, type ProofFile, type ProofStatus } from '@/lib/leadProof';
 
 // Bewijs van eigendom per lead (Olivier 9/12): vragen, in de winkel getoond, goedkeuren of afkeuren.
+// Goedkeuren kan pas als het toestel binnen is en het serienummer of IMEI ingevuld is (Olivier 9/12),
+// zodat we het nummer op het bewijs met het toestel kunnen vergelijken.
+const DEVICE_IN_HOUSE = ['received_store', 'shipment_received', 'check_failed_technical', 'check_failed_grading'];
+const approveBlock = (lead: { status: string | null; imei_sn: string | null }) =>
+  !DEVICE_IN_HOUSE.includes(String(lead.status)) ? 'proof_device_not_received' : !(lead.imei_sn ?? '').trim() ? 'proof_serial_missing' : null;
+
 const back = (msg: string) => redirect(`/admin/leads?msg=${encodeURIComponent(msg)}`);
 
 async function loadLead(id: string) {
   const { data } = await supabaseAdmin.from('buyback_leads')
-    .select('id,status,email,first_name,order_code,language,model,variant,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,proof_status,proof_token,proof_files,status_history')
+    .select('id,status,email,first_name,order_code,language,model,variant,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,proof_status,proof_token,proof_files,imei_sn,status_history')
     .eq('id', id).maybeSingle();
-  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; model: string | null; variant: string | null; capacity_gb: number | null; final_price_cents: number | null; final_price_with_voucher_cents: number | null; wants_voucher: boolean | null; proof_status: ProofStatus | null; proof_token: string | null; proof_files: unknown; status_history: unknown };
+  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; model: string | null; variant: string | null; capacity_gb: number | null; final_price_cents: number | null; final_price_with_voucher_cents: number | null; wants_voucher: boolean | null; proof_status: ProofStatus | null; proof_token: string | null; proof_files: unknown; imei_sn: string | null; status_history: unknown };
 }
 
 async function actor() {
@@ -59,6 +65,8 @@ export async function proofShownInStoreAction(formData: FormData) {
   const lead = await loadLead(id);
   if (!lead) return back('not_found');
   const kind = String(formData.get('kind') ?? '');
+  const blocked = approveBlock(lead);
+  if (blocked) return back(blocked);
   if (!['invoice', 'paid_off'].includes(kind) || formData.get('declared') !== 'on' || formData.get('serial') !== 'on') return back('proof_store_incomplete');
   const now = new Date().toISOString();
   const note = `Getoond in de winkel: ${kind === 'invoice' ? 'aankoopfactuur' : 'bewijs volledig afbetaald'}, serienummer of IMEI komt overeen. Verkoper bevestigde mondeling dat het toestel van hem is, niet gestolen en niet onder abonnement.`;
@@ -85,6 +93,8 @@ export async function reviewProofAction(formData: FormData) {
   const now = new Date().toISOString();
 
   if (decision === 'approved') {
+    const blocked = approveBlock(lead);
+    if (blocked) return back(blocked);
     const { error } = await supabaseAdmin.from('buyback_leads').update({
       proof_status: 'approved', proof_note: null, proof_reviewed_at: now, proof_reviewed_by: by, proof_token: null,
       status_history: withHistory(lead, { to: 'approved', by }),
