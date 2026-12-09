@@ -30,6 +30,7 @@ export type CatalogRow = {
   base_price_cents: number;
   image_url: string | null;
   search_terms: string | null; // 🔹 extra veld per model(groep)
+  proof_suggested?: boolean; // bewijs van eigendom voorstellen bij leads van dit model (Olivier 9/12)
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -85,7 +86,7 @@ export async function getCatalogRows(opts?: {
     `
       id, brand, category, model, submodel, variant,
       year, capacity_gb, connectivity, cpu, ram_gb, ssd_gb,
-      base_price_cents, image_url, search_terms, active, created_at, updated_at
+      base_price_cents, image_url, search_terms, proof_suggested, active, created_at, updated_at
     `,
   );
 
@@ -446,3 +447,16 @@ export async function saveSearchTermsForModel(params: {
   return { ok: true };
 }
 
+
+/* =========================================================
+ *  BEWIJS VAN EIGENDOM VOORSTELLEN PER MODEL (Olivier 9/12)
+ * =======================================================*/
+export async function saveProofSuggestedForModel(params: { category: string | null; model: string; value: boolean }) {
+  await requireAccess('catalog', 'write', false);
+  const sb = sbClient();
+  let query = sb.from('buyback_catalog').update({ proof_suggested: !!params.value, updated_at: new Date().toISOString() }).eq('model', params.model);
+  if (params.category && params.category !== '__ALL__') query = query.eq('category', params.category);
+  const { error } = await query;
+  if (error) throw new Error(error.message);
+  revalidatePath('/admin/catalog');
+}

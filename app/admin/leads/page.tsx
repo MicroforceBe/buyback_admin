@@ -19,6 +19,7 @@ import { hasPermission } from "@/lib/adminPermissions";
 import { redirect } from "next/navigation";
 import { Instrument_Sans } from "next/font/google";
 import { CHANNEL_LABEL } from "@/lib/leadAttribution";
+import { requestProofAction, proofShownInStoreAction, reviewProofAction } from "./proofActions";
 
 const uiFont = Instrument_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap" });
 
@@ -153,6 +154,37 @@ type Lead = {
 
   // herkomst (afgeleid kanaal)
   channel?: string | null;
+
+  // bewijs van eigendom (Olivier 9/12)
+  proof_status?: "requested" | "received" | "approved" | "rejected" | null;
+  proof_requested_at?: string | null;
+  proof_requested_by?: string | null;
+  proof_files?: { path: string; name: string; size: number; type: string; uploaded_at: string }[] | null;
+  proof_declared_at?: string | null;
+  proof_declared_name?: string | null;
+  proof_in_store?: boolean | null;
+  proof_reviewed_at?: string | null;
+  proof_reviewed_by?: string | null;
+  proof_note?: string | null;
+  language?: string | null;
+};
+
+const PROOF_LABEL: Record<string, string> = {
+  requested: "Bewijs gevraagd",
+  received: "Bewijs nakijken",
+  approved: "Bewijs ok",
+  rejected: "Bewijs afgekeurd",
+};
+const NOTICES: Record<string, { tone: "ok" | "error"; text: string }> = {
+  proof_requested: { tone: "ok", text: "Bewijs gevraagd. De verkoper kreeg een mail met de uploadlink." },
+  proof_approved: { tone: "ok", text: "Bewijs goedgekeurd. De lead kan naar Goedgekeurd en Afgewerkt." },
+  proof_rejected: { tone: "ok", text: "Bewijs afgekeurd. Vraag het opnieuw als de verkoper een ander bewijs moet sturen." },
+  proof_required: { tone: "error", text: "Deze lead kan pas naar Goedgekeurd of Afgewerkt als het bewijs van eigendom goedgekeurd is." },
+  proof_store_incomplete: { tone: "error", text: "Kies welk bewijs getoond werd en vink aan dat de verkoper de verklaring bevestigde." },
+  proof_reject_reason_required: { tone: "error", text: "Geef een reden op bij het afkeuren van het bewijs." },
+  proof_not_received: { tone: "error", text: "Er is nog geen bewijs ontvangen om na te kijken." },
+  proof_closed_lead: { tone: "error", text: "Bij een afgewerkte of geannuleerde lead kan je geen bewijs meer vragen." },
+  proof_already_approved: { tone: "error", text: "Het bewijs van deze lead is al goedgekeurd." },
 };
 
 // Olivier 9/12: leads-pagina herwerkt. De flow van een lead als pijplijn bovenaan, die ook filtert.
@@ -657,6 +689,17 @@ export default async function LeadsPage({
         "cancel_reason",
         "status_history",
         "channel",
+        "language",
+        "proof_status",
+        "proof_requested_at",
+        "proof_requested_by",
+        "proof_files",
+        "proof_declared_at",
+        "proof_declared_name",
+        "proof_in_store",
+        "proof_reviewed_at",
+        "proof_reviewed_by",
+        "proof_note",
       ].join(","),
       { count: "exact" }
     );
@@ -835,6 +878,10 @@ export default async function LeadsPage({
     .from("buyback_leads")
     .select("status,created_at,final_price_cents,final_price_with_voucher_cents,wants_voucher")
     .limit(10000);
+  // Modellen waarvoor bewijs van eigendom voorgesteld wordt (instelling per model in de catalogus).
+  const { data: proofModels } = await supabaseAdmin.from("buyback_catalog").select("model").eq("proof_suggested", true);
+  const proofSuggested = new Set((proofModels ?? []).map((m: any) => String(m.model).trim().toLowerCase()));
+
   const stageCount: Record<string, number> = {};
   let lateCount = 0, openCount = 0;
   for (const row of (pipeRows ?? []) as unknown as Lead[]) {
@@ -992,6 +1039,14 @@ export default async function LeadsPage({
         </div>
       )}
 
+      {searchParams.msg && NOTICES[searchParams.msg] && (
+        <div role={NOTICES[searchParams.msg].tone === "error" ? "alert" : "status"} className={NOTICES[searchParams.msg].tone === "error" ? styles.alert : styles.notice}>
+          {NOTICES[searchParams.msg].text}
+        </div>
+      )}
+      {searchParams.msg?.startsWith("proof_mail_failed:") && (
+        <div role="alert" className={styles.alert}>Bewijs niet gevraagd: {searchParams.msg.slice("proof_mail_failed:".length)}</div>
+      )}
       {searchParams.msg === "forbidden:cancel_admin_only" && (
         <div role="alert" className={styles.alert}>Alleen een admin kan een lead op Geannuleerd zetten. De status is niet gewijzigd.</div>
       )}
@@ -1046,6 +1101,10 @@ export default async function LeadsPage({
           const history = Array.isArray(lead.status_history) ? lead.status_history.filter(Boolean) : [];
           const name = `${(lead.first_name ?? "").trim()} ${(lead.last_name ?? "").trim()}`.trim();
           const device = [lead.model, lead.capacity_gb ? `${lead.capacity_gb} GB` : null].filter(Boolean).join(" ");
+          const proof = lead.proof_status ?? null;
+          const proofAdvised = !proof && !isFinal && proofSuggested.has(String(lead.model ?? "").trim().toLowerCase());
+          const proofBlocks = !!proof && proof !== "approved";
+          const proofFiles = Array.isArray(lead.proof_files) ? lead.proof_files : [];
 
           return (
             <details key={lead.id} className={styles.row} data-stage={stage} data-late={overdue ? "true" : undefined}>
@@ -1066,6 +1125,8 @@ export default async function LeadsPage({
                   <span className={styles.tag}>{lead.delivery_method === "ship" ? "Verzenden" : lead.delivery_method === "dropoff" ? `Binnenbrengen${lead.shop_location ? `, ${lead.shop_location}` : ""}` : "Levering onbekend"}</span>
                   <span className={styles.tag} data-kind={lead.wants_voucher ? "voucher" : "transfer"}>{lead.wants_voucher ? "Voucher" : "Overschrijving"}</span>
                   {via && <span className={styles.tag} data-kind="via" title="Herkomst van deze lead">via {via}</span>}
+                  {proof && <span className={styles.tag} data-kind={`proof-${proof}`}>{PROOF_LABEL[proof]}</span>}
+                  {proofAdvised && <span className={styles.tag} data-kind="proof-advised">Bewijs aanbevolen</span>}
                 </span>
                 <span className={styles.sAmount}>{euro(shownCents)}</span>
                 <span className={styles.sStatus}>
@@ -1150,14 +1211,81 @@ export default async function LeadsPage({
                       currentLabel={statusLabel(curr)}
                       options={trans.map((t) => ({
                         value: t.value,
-                        label: t.value === "cancelled" && !canCancelLeads ? `${t.label} (alleen admin)` : t.label,
-                        disabled: (curr === "check_passed" && (t.value === "done" || t.value === "cancelled") && !canFinalizeLeads) || (t.value === "cancelled" && !canCancelLeads),
+                        label: t.value === "cancelled" && !canCancelLeads ? `${t.label} (alleen admin)` : proofBlocks && (t.value === "check_passed" || t.value === "done") ? `${t.label} (eerst bewijs goedkeuren)` : t.label,
+                        disabled: (curr === "check_passed" && (t.value === "done" || t.value === "cancelled") && !canFinalizeLeads) || (t.value === "cancelled" && !canCancelLeads) || (proofBlocks && (t.value === "check_passed" || t.value === "done")),
                       }))}
                       savedFields={{ model: lead.model, customer_number: lead.customer_number, sku: lead.sku, imei_sn: lead.imei_sn, battery_percentage: lead.battery_percentage, used_parts_skus: lead.used_parts_skus }}
                       canSave={!saveDisabled}
                       cancelReason={lead.cancel_reason ?? null}
                     />
                   )}
+
+                  <h3>Bewijs van eigendom</h3>
+                  <div className={styles.proof} data-proof={proof ?? (proofAdvised ? "advised" : "none")}>
+                    {!proof && (
+                      <p className={styles.proofText}>
+                        {proofAdvised ? "Aanbevolen voor dit model: vraag een aankoopfactuur of bewijs van afbetaling." : "Niet gevraagd."}
+                      </p>
+                    )}
+                    {proof === "requested" && (
+                      <p className={styles.proofText}>Gevraagd {fmtDate(lead.proof_requested_at)}{lead.proof_requested_by ? ` door ${lead.proof_requested_by}` : ""}. De verkoper kan het opladen of in de winkel tonen.</p>
+                    )}
+                    {proof === "rejected" && <p className={styles.proofText}>Afgekeurd{lead.proof_note ? `: ${lead.proof_note}` : ""}.</p>}
+                    {proof === "approved" && (
+                      <p className={styles.proofText}>
+                        Goedgekeurd {fmtDate(lead.proof_reviewed_at)}{lead.proof_reviewed_by ? ` door ${lead.proof_reviewed_by}` : ""}.
+                        {lead.proof_in_store && lead.proof_note ? ` ${lead.proof_note}` : ""}
+                      </p>
+                    )}
+                    {proofFiles.length > 0 && (
+                      <ul className={styles.proofFiles}>
+                        {proofFiles.map((f) => (
+                          <li key={f.path}>
+                            <a href={`/api/admin/leads/proof-file?id=${encodeURIComponent(lead.id)}&path=${encodeURIComponent(f.path)}`} target="_blank" rel="noopener noreferrer">{f.name}</a>
+                            <small>{Math.max(1, Math.round((f.size || 0) / 1024))} kB</small>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {lead.proof_declared_at && (
+                      <p className={styles.proofDecl}>Verklaring op eer bevestigd door {lead.proof_declared_name || "de verkoper"}, {fmtDate(lead.proof_declared_at)}.</p>
+                    )}
+                    {canWriteLeads && proof === "received" && (
+                      <div className={styles.proofActions}>
+                        <form action={reviewProofAction}>
+                          <input type="hidden" name="id" value={lead.id} />
+                          <input type="hidden" name="decision" value="approved" />
+                          <button type="submit" className="bb-btn primary">Bewijs goedkeuren</button>
+                        </form>
+                        <form action={reviewProofAction} className={styles.rejectForm}>
+                          <input type="hidden" name="id" value={lead.id} />
+                          <input type="hidden" name="decision" value="rejected" />
+                          <input name="note" required minLength={3} placeholder="Reden van afkeuren" aria-label="Reden van afkeuren" />
+                          <button type="submit" className="bb-btn">Afkeuren</button>
+                        </form>
+                      </div>
+                    )}
+                    {canWriteLeads && !isFinal && proof !== "approved" && proof !== "received" && (
+                      <div className={styles.proofActions}>
+                        <form action={requestProofAction}>
+                          <input type="hidden" name="id" value={lead.id} />
+                          <button type="submit" className="bb-btn" disabled={!lead.email} title={lead.email ? "Mail met uploadlink sturen" : "Geen e-mailadres bij deze lead"}>
+                            {proof === "requested" ? "Mail opnieuw sturen" : proof === "rejected" ? "Opnieuw vragen" : "Bewijs vragen"}
+                          </button>
+                        </form>
+                        <details className={styles.storeProof}>
+                          <summary>Getoond in de winkel</summary>
+                          <form action={proofShownInStoreAction}>
+                            <input type="hidden" name="id" value={lead.id} />
+                            <label><input type="radio" name="kind" value="invoice" required /> Aankoopfactuur</label>
+                            <label><input type="radio" name="kind" value="paid_off" /> Bewijs volledig afbetaald</label>
+                            <label><input type="checkbox" name="declared" required /> Verkoper bevestigt: toestel is van hem, niet gestolen, niet onder abonnement</label>
+                            <button type="submit" className="bb-btn primary">Bewijs goedkeuren</button>
+                          </form>
+                        </details>
+                      </div>
+                    )}
+                  </div>
 
                   {(shippingVisible || canResync) && (
                     <>
