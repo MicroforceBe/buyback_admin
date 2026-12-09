@@ -12,14 +12,16 @@ export async function importSupplierDeviceCsv(form:FormData):Promise<{id?:string
   if(form.get('format')==='device_list_v1'){
    let rows:unknown;try{rows=JSON.parse(String(form.get('rows')||''));}catch{return {error:'Bestand kon niet gelezen worden.'};}
    const list=parseSupplierDeviceList(rows as unknown[][]);
-   const invoice=String(form.get('invoice')||'').trim(),date=String(form.get('date')||'');
-   if(!invoice||invoice.length>100)return {error:'Vul het factuurnummer van de leverancier in.'};
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z')))return {error:'Vul een geldige receptiedatum in.'};
-   parsed={format:list.format,invoice,date,items:list.items};
+   parsed={format:list.format,invoice:'',date:'',items:list.items};
   }else{
    const text=form.get('csv');if(typeof text!=='string')return {error:'Kies eerst een CSV-bestand.'};
    parsed=parseSupplierDeviceCsv(text);
   }
+  // Olivier 9/12: receptiedatum en factuurnummer altijd zelf te kiezen (bij CSV voorgevuld uit het bestand).
+  const invoice=String(form.get('invoice')??parsed.invoice).trim(),date=String(form.get('date')??parsed.date);
+  if(!invoice||invoice.length>100)return {error:'Vul het factuurnummer van de leverancier in.'};
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z')))return {error:'Vul een geldige receptiedatum in.'};
+  parsed={...parsed,invoice,date};
   const request=String(form.get('request_id')||''),supplier=String(form.get('supplier_id')||''),nr=String(form.get('reception_number')||'').trim(),vat=String(form.get('vat_scheme')||'');
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if(!uuid.test(request)||!uuid.test(supplier)||!/^[A-Za-z0-9_-]{1,100}$/.test(nr)||!['margin','normal'].includes(vat))return {error:'Vul receptienummer, leverancier en btw-regeling in.'};
