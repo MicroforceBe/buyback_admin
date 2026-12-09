@@ -1317,6 +1317,7 @@ export default async function LeadsPage({
                         t === "status" ? statusLabel(anyH.to as Status | null)
                         : t === "price" ? `Bedrag ${euro(Number(anyH.to ?? 0))}`
                         : t === "device" ? "Toestelgegevens aangepast"
+                        : t === "proof" ? ({ requested: "Bewijs gevraagd", received: "Bewijs ontvangen van de verkoper", approved: "Bewijs goedgekeurd", rejected: "Bewijs afgekeurd" } as Record<string, string>)[String(anyH.to)] ?? "Bewijs"
                         : t ? `Wijziging (${t})` : "Wijziging";
                       return (
                         <li key={`${lead.id}-hist-${i}`}>
