@@ -162,14 +162,15 @@ const STAGES: { key: StageKey; label: string; hint: string; statuses: Status[] }
   { key: "waiting", label: "Wacht op toestel", hint: "Label verstuurd of klant komt langs", statuses: ["label_created", "reminder_1_dropoff", "reminder_2_dropoff", "reminder_3_dropoff", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship"] },
   { key: "arrived", label: "Binnen", hint: "Toestel controleren", statuses: ["received_store", "shipment_received"] },
   { key: "approved", label: "Goedgekeurd", hint: "Uitbetalen en afwerken", statuses: ["check_passed"] },
-  { key: "done", label: "Afgewerkt", hint: "Uitbetaald", statuses: ["done"] },
 ];
+// Afgewerkt (= uitbetaald) staat niet meer in de lijst of de pijplijn (Olivier 9/12), alleen via het statusfilter.
+const DONE_STAGE = { key: "done" as StageKey, label: "Afgewerkt", statuses: ["done"] as Status[] };
 const SIDE_STAGES: { key: StageKey; label: string; statuses: Status[] }[] = [
   { key: "failed", label: "Afgekeurd", statuses: ["check_failed_technical", "check_failed_grading"] },
   { key: "cancelled", label: "Geannuleerd", statuses: ["cancelled"] },
 ];
 const stageOf = (s: Status | null | undefined): StageKey =>
-  ([...STAGES, ...SIDE_STAGES].find((x) => x.statuses.includes((s ?? "new") as Status))?.key ?? "new");
+  ([...STAGES, ...SIDE_STAGES, DONE_STAGE].find((x) => x.statuses.includes((s ?? "new") as Status))?.key ?? "new");
 const CHANNEL_SHORT: Record<string, string> = { organic_search: "Zoekmachine", email: "E-mail", google_business: "Bedrijfsprofiel", social_paid: "Social (advertentie)" };
 const channelLabel = (c?: string | null) => (c && c !== "unknown" ? CHANNEL_SHORT[c] ?? CHANNEL_LABEL[c] ?? c : null);
 function ago(ts?: string | null) {
@@ -835,13 +836,12 @@ export default async function LeadsPage({
     .select("status,created_at,final_price_cents,final_price_with_voucher_cents,wants_voucher")
     .limit(10000);
   const stageCount: Record<string, number> = {};
-  let lateCount = 0, openCount = 0, openValue = 0;
+  let lateCount = 0, openCount = 0;
   for (const row of (pipeRows ?? []) as unknown as Lead[]) {
     const k = stageOf(row.status);
     stageCount[k] = (stageCount[k] ?? 0) + 1;
-    if (!["done", "cancelled", "failed"].includes(k)) {
+    if (!["done", "cancelled"].includes(k)) {
       openCount++;
-      openValue += effectiveFinalCents(row) ?? 0;
       if (isStatusOverdue(row.status, row.created_at)) lateCount++;
     }
   }
@@ -887,29 +887,14 @@ export default async function LeadsPage({
 
   const editable = (s: Status | null) => canWriteLeads && s !== "cancelled" && s !== "check_passed" && s !== "done";
 
+
   return (
     <div className={`${styles.workspace} ${uiFont.className}`}>
-      <header className={styles.head}>
-        <div className={styles.headTitle}>
-          <h1>Buyback leads</h1>
-          <p>
-            {openCount} open leads, samen {euro(openValue)} aan uit te betalen bedragen.
-            {lateCount > 0 && (
-              <>
-                {" "}
-                <Link href={pipeHref({ late: "1" })} className={styles.lateLink}>
-                  {lateCount} {lateCount === 1 ? "lead wacht" : "leads wachten"} te lang
-                </Link>
-              </>
-            )}
-          </p>
-        </div>
-        <nav className={styles.headActions} aria-label="Leads-pagina's">
-          {(adminUser as any)?.role === "admin" && <Link href="/admin/leads/analytics" className="bb-btn">Analyse</Link>}
-          {(adminUser as any)?.role === "admin" && <Link href="/admin/leads/trustpilot" className="bb-btn">Trustpilot</Link>}
-          <Link href="/admin/leads/help" className="bb-btn">Help</Link>
-        </nav>
-      </header>
+      <nav className={styles.headActions} aria-label="Leads-pagina's">
+        {(adminUser as any)?.role === "admin" && <Link href="/admin/leads/analytics" className="bb-btn">Analyse</Link>}
+        {(adminUser as any)?.role === "admin" && <Link href="/admin/leads/trustpilot" className="bb-btn">Trustpilot</Link>}
+        <Link href="/admin/leads/help" className="bb-btn">Help</Link>
+      </nav>
 
       <nav className={styles.pipeline} aria-label="Fases van een lead">
         <Link href={pipeHref({})} className={styles.stageAll} aria-current={allOpenActive ? "page" : undefined}>
@@ -922,7 +907,6 @@ export default async function LeadsPage({
               <Link href={pipeHref({ stage: st.key })} className={styles.stage} aria-current={stageDef?.key === st.key ? "page" : undefined} title={st.hint}>
                 <span className={styles.stageNum}>{stageCount[st.key] ?? 0}</span>
                 <span className={styles.stageLabel}>{st.label}</span>
-                <span className={styles.stageHint}>{st.hint}</span>
               </Link>
             </li>
           ))}
@@ -955,11 +939,12 @@ export default async function LeadsPage({
           <option value="dropoff">Alleen binnenbrengen</option>
         </select>
         <select name="shop" defaultValue={shop} aria-label="Winkel">
-          <option value="">{shops.length ? "Alle winkels" : shopsErr ? "Winkels niet geladen" : "Alle winkels"}</option>
+          <option value="">{shopsErr ? "Winkels niet geladen" : "Alle winkels"}</option>
           {shops.map((s) => (
             <option key={s.id} value={s.name}>{s.city ? `${s.name} (${s.city})` : s.name}</option>
           ))}
         </select>
+        <button className="bb-btn primary" type="submit">Zoeken</button>
         <details className={styles.more} open={moreFilterCount > 0 ? true : undefined}>
           <summary>Meer filters{moreFilterCount > 0 ? ` (${moreFilterCount})` : ""}</summary>
           <div className={styles.moreGrid}>
@@ -971,7 +956,7 @@ export default async function LeadsPage({
             <label>Opslag (GB)<input name="variant" defaultValue={variant} inputMode="numeric" placeholder="128" /></label>
             <label>Status
               <select name="status" defaultValue={statusF}>
-                <option value="">Alle statussen</option>
+                <option value="">Alle open statussen</option>
                 {STATUS_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </label>
@@ -994,10 +979,9 @@ export default async function LeadsPage({
             </label>
           </div>
         </details>
-        <button className="bb-btn primary" type="submit">Zoeken</button>
       </form>
 
-      {(chipItems.length > 0 || stageDef || late) && (
+      {chipItems.length > 0 && (
         <div className={styles.chips}>
           {chipItems.map((c) => (
             <Link key={`${c.param}:${c.value}`} href={qsWith(qsBase, { [c.param]: null, page: "1" })} className={styles.chip} title="Filter verwijderen">
@@ -1020,8 +1004,10 @@ export default async function LeadsPage({
           <span>{sortLink("created_at", "Lead")}</span>
           <span>Klant</span>
           <span>{sortLink("model", "Toestel")}</span>
+          <span>Levering en uitbetaling</span>
           <span className={styles.right}>{sortLink("final_price_cents", "Bedrag")}</span>
-          <span>{sortLink("status", "Status en volgende stap")}</span>
+          <span>{sortLink("status", "Status")}</span>
+          <span />
         </div>
 
         {(data ?? []).map((lead) => {
@@ -1029,6 +1015,7 @@ export default async function LeadsPage({
           const overdue = isStatusOverdue(lead.status, lead.created_at);
           const overdueThreshold = overdueThresholdHours(lead.status);
           const elapsedHours = hoursSinceCreated(lead.created_at);
+          const lateDays = overdue && elapsedHours != null ? Math.floor(elapsedHours / 24) : 0;
           const overdueTitle =
             overdue && overdueThreshold != null && elapsedHours != null
               ? `Wacht al ${elapsedHours >= 48 ? `${Math.floor(elapsedHours / 24)} dagen` : `${elapsedHours} uur`}, de grens is ${overdueThreshold >= 48 ? `${overdueThreshold / 24} dagen` : `${overdueThreshold} uur`}`
@@ -1057,115 +1044,105 @@ export default async function LeadsPage({
           const canResync = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received"].includes(curr) && !lead.tracking_code && !lead.tracking_url && !lead.label_pdf_url;
           const via = channelLabel(lead.channel);
           const history = Array.isArray(lead.status_history) ? lead.status_history.filter(Boolean) : [];
+          const name = `${(lead.first_name ?? "").trim()} ${(lead.last_name ?? "").trim()}`.trim();
+          const device = [lead.model, lead.capacity_gb ? `${lead.capacity_gb} GB` : null].filter(Boolean).join(" ");
 
           return (
-            <article key={lead.id} className={styles.row} data-stage={stage} data-late={overdue ? "true" : undefined}>
-              <div className={styles.cLead}>
-                <div className={styles.code}>
-                  {lead.order_code ?? "—"}
-                  {lead.source === "test" && <span className={styles.testTag}>test</span>}
-                </div>
-                <div className={styles.when} title={lead.created_at ?? undefined}>
-                  {ago(lead.created_at)}, {fmtDate(lead.created_at)}
-                </div>
-                <div className={styles.tags}>
-                  <span className={styles.tag} data-kind={lead.delivery_method ?? "none"}>
-                    {lead.delivery_method === "ship" ? "Verzenden" : lead.delivery_method === "dropoff" ? `Binnenbrengen${lead.shop_location ? `, ${lead.shop_location}` : ""}` : "Levering onbekend"}
-                  </span>
-                  <span className={styles.tag} data-kind={lead.wants_voucher ? "voucher" : "transfer"}>
-                    {lead.wants_voucher ? "Voucher" : "Overschrijving"}
-                  </span>
+            <details key={lead.id} className={styles.row} data-stage={stage} data-late={overdue ? "true" : undefined}>
+              <summary className={styles.sum}>
+                <span className={styles.sLead}>
+                  <strong>{lead.order_code ?? "—"}{lead.source === "test" && <em className={styles.testTag}>test</em>}</strong>
+                  <small title={lead.created_at ?? undefined}>{ago(lead.created_at)}</small>
+                </span>
+                <span className={styles.sCustomer}>
+                  <span>{name || "Naam onbekend"}</span>
+                  <small>{lead.customer_number ? `Klant ${lead.customer_number}` : "Nog geen klantnummer"}</small>
+                </span>
+                <span className={styles.sDevice}>
+                  <span>{device || "—"}</span>
+                  {lead.imei_sn && <small>{lead.imei_sn}</small>}
+                </span>
+                <span className={styles.tags}>
+                  <span className={styles.tag}>{lead.delivery_method === "ship" ? "Verzenden" : lead.delivery_method === "dropoff" ? `Binnenbrengen${lead.shop_location ? `, ${lead.shop_location}` : ""}` : "Levering onbekend"}</span>
+                  <span className={styles.tag} data-kind={lead.wants_voucher ? "voucher" : "transfer"}>{lead.wants_voucher ? "Voucher" : "Overschrijving"}</span>
                   {via && <span className={styles.tag} data-kind="via" title="Herkomst van deze lead">via {via}</span>}
-                </div>
-                {history.length > 0 && (
-                  <details className={styles.log}>
-                    <summary>Geschiedenis ({history.length})</summary>
-                    <ol>
-                      {history.map((h, i) => {
-                        const anyH: any = h;
-                        const t = anyH.type as string | undefined;
-                        const label =
-                          t === "status" ? statusLabel(anyH.to as Status | null)
-                          : t === "price" ? `Bedrag ${euro(Number(anyH.to ?? 0))}`
-                          : t === "device" ? "Toestelgegevens aangepast"
-                          : t ? `Wijziging (${t})` : "Wijziging";
-                        return (
-                          <li key={`${lead.id}-hist-${i}`}>
-                            <span>{label}</span>
-                            <small>{fmtDate(anyH.at ?? undefined)}{anyH.by ? `, ${anyH.by}` : ""}</small>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  </details>
-                )}
-              </div>
+                </span>
+                <span className={styles.sAmount}>{euro(shownCents)}</span>
+                <span className={styles.sStatus}>
+                  <span>{statusLabel(curr)}</span>
+                  {overdue && <small className={styles.late} title={overdueTitle}>{lateDays > 0 ? `Te laat, ${lateDays} ${lateDays === 1 ? "dag" : "dagen"}` : "Te laat"}</small>}
+                </span>
+                <span className={styles.chev} aria-hidden="true" />
+              </summary>
 
-              <div className={styles.cCustomer}>
-                <CustomerCell
-                  id={lead.id}
-                  customer_number={lead.customer_number}
-                  iban={lead.iban}
-                  last_name={lead.last_name}
-                  first_name={lead.first_name}
-                  street={lead.street}
-                  house_number={lead.house_number}
-                  postal_code={lead.postal_code}
-                  city={lead.city}
-                  country={lead.country}
-                  phone={lead.phone}
-                  email={lead.email}
-                  canEdit={editable(lead.status)}
-                />
-              </div>
+              <div className={styles.panel}>
+                <section className={styles.pBlock} aria-label="Klant">
+                  <h3>Klant</h3>
+                  <CustomerCell
+                    expanded
+                    id={lead.id}
+                    customer_number={lead.customer_number}
+                    iban={lead.iban}
+                    last_name={lead.last_name}
+                    first_name={lead.first_name}
+                    street={lead.street}
+                    house_number={lead.house_number}
+                    postal_code={lead.postal_code}
+                    city={lead.city}
+                    country={lead.country}
+                    phone={lead.phone}
+                    email={lead.email}
+                    canEdit={editable(lead.status)}
+                  />
+                </section>
 
-              <div className={styles.cDevice}>
-                <DeviceCell
-                  id={lead.id}
-                  labelReady={labelReadiness[lead.id]?.canPrint ?? false}
-                  labelIssues={labelReadiness[lead.id]?.issues ?? []}
-                  partsWarning={labelReadiness[lead.id]?.partsWarning ?? ""}
-                  model={lead.model}
-                  variant={lead.variant}
-                  capacity_gb={lead.capacity_gb}
-                  sku={lead.sku}
-                  imei_sn={lead.imei_sn}
-                  questions_answers_html={lead.questions_answers_html}
-                  battery_percentage={lead.battery_percentage}
-                  used_parts_skus={lead.used_parts_skus}
-                  status={lead.status as Status | null}
-                  canEdit={editable(lead.status)}
-                />
-              </div>
+                <section className={styles.pBlock} aria-label="Toestel">
+                  <h3>Toestel</h3>
+                  <DeviceCell
+                    expanded
+                    id={lead.id}
+                    labelReady={labelReadiness[lead.id]?.canPrint ?? false}
+                    labelIssues={labelReadiness[lead.id]?.issues ?? []}
+                    partsWarning={labelReadiness[lead.id]?.partsWarning ?? ""}
+                    model={lead.model}
+                    variant={lead.variant}
+                    capacity_gb={lead.capacity_gb}
+                    sku={lead.sku}
+                    imei_sn={lead.imei_sn}
+                    questions_answers_html={lead.questions_answers_html}
+                    battery_percentage={lead.battery_percentage}
+                    used_parts_skus={lead.used_parts_skus}
+                    status={lead.status as Status | null}
+                    canEdit={editable(lead.status)}
+                  />
+                </section>
 
-              <div className={styles.cPrice}>
-                {editable(lead.status) ? (
-                  <form action={updateLeadInlineAction} className={styles.priceForm}>
-                    <input type="hidden" name="id" value={lead.id} />
-                    <input type="hidden" name="change_type" value="price" />
-                    <input type="hidden" name="update_voucher_price_too" value="1" />
-                    <input type="hidden" name="previous_final_price_cents" value={shownCents ?? ""} />
-                    <label className={styles.priceInput}>
-                      <span aria-hidden="true">€</span>
-                      <input name="final_price_eur" defaultValue={((shownCents ?? 0) / 100).toString()} inputMode="decimal" aria-label={`Bedrag voor ${lead.order_code ?? "deze lead"}`} />
-                    </label>
-                    <button className="bb-btn" type="submit">Opslaan</button>
-                  </form>
-                ) : (
-                  <div className={styles.amount}>{euro(shownCents)}</div>
-                )}
-              </div>
+                <section className={styles.pBlock} aria-label="Bedrag en status">
+                  <h3>Bedrag</h3>
+                  {editable(lead.status) ? (
+                    <form action={updateLeadInlineAction} className={styles.priceForm}>
+                      <input type="hidden" name="id" value={lead.id} />
+                      <input type="hidden" name="change_type" value="price" />
+                      <input type="hidden" name="update_voucher_price_too" value="1" />
+                      <input type="hidden" name="previous_final_price_cents" value={shownCents ?? ""} />
+                      <label className={styles.priceInput}>
+                        <span aria-hidden="true">€</span>
+                        <input name="final_price_eur" defaultValue={((shownCents ?? 0) / 100).toString()} inputMode="decimal" aria-label={`Bedrag voor ${lead.order_code ?? "deze lead"}`} />
+                      </label>
+                      <button className="bb-btn" type="submit">Opslaan</button>
+                    </form>
+                  ) : (
+                    <div className={styles.amount}>{euro(shownCents)}</div>
+                  )}
 
-              <div className={styles.cStatus}>
-                {isFinal || !canWriteLeads ? (
-                  <div className={styles.statusFinal} data-stage={stage}>
-                    <strong>{statusLabel(curr)}</strong>
-                    {curr === "cancelled" && lead.cancel_reason && <span>{lead.cancel_reason}</span>}
-                    {overdueTitle && <span className={styles.lateNote}>{overdueTitle}</span>}
-                  </div>
-                ) : (
-                  <>
-                    {overdueTitle && <p className={styles.lateNote}>{overdueTitle}</p>}
+                  <h3>Status</h3>
+                  {overdueTitle && <p className={styles.lateNote}>{overdueTitle}</p>}
+                  {isFinal || !canWriteLeads ? (
+                    <div className={styles.statusFinal} data-stage={stage}>
+                      <strong>{statusLabel(curr)}</strong>
+                      {curr === "cancelled" && lead.cancel_reason && <span>{lead.cancel_reason}</span>}
+                    </div>
+                  ) : (
                     <LeadStatusForm
                       key={`${lead.id}:${lead.updated_at}`}
                       id={lead.id}
@@ -1180,28 +1157,50 @@ export default async function LeadsPage({
                       canSave={!saveDisabled}
                       cancelReason={lead.cancel_reason ?? null}
                     />
-                  </>
-                )}
-                {(shippingVisible || canResync) && (
-                  <div className={styles.ship}>
-                    {trackingHref ? (
-                      <a href={trackingHref} target="_blank" rel="noopener noreferrer" className="bb-btn">Pakket volgen</a>
-                    ) : (
-                      <span className={styles.muted}>Nog geen tracking</span>
-                    )}
-                    {labelHref && (
-                      <a href={labelHref} target="_blank" rel="noopener noreferrer" className="bb-btn">Verzendlabel</a>
-                    )}
-                    {canResync && (
-                      <form action={resyncSendcloudLabelAction}>
-                        <input type="hidden" name="id" value={lead.id} />
-                        <button type="submit" className="bb-btn" title="Label en tracking opnieuw ophalen en de mail opnieuw sturen">Label opnieuw ophalen</button>
-                      </form>
-                    )}
-                  </div>
-                )}
+                  )}
+
+                  {(shippingVisible || canResync) && (
+                    <>
+                      <h3>Verzending</h3>
+                      <div className={styles.ship}>
+                        {trackingHref ? (
+                          <a href={trackingHref} target="_blank" rel="noopener noreferrer" className="bb-btn">Pakket volgen</a>
+                        ) : (
+                          <span className={styles.muted}>Nog geen tracking</span>
+                        )}
+                        {labelHref && <a href={labelHref} target="_blank" rel="noopener noreferrer" className="bb-btn">Verzendlabel</a>}
+                        {canResync && (
+                          <form action={resyncSendcloudLabelAction}>
+                            <input type="hidden" name="id" value={lead.id} />
+                            <button type="submit" className="bb-btn" title="Label en tracking opnieuw ophalen en de mail opnieuw sturen">Label opnieuw ophalen</button>
+                          </form>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  <h3>Geschiedenis</h3>
+                  <ol className={styles.log}>
+                    <li><span>Aangemaakt</span><small>{fmtDate(lead.created_at)}</small></li>
+                    {history.map((h, i) => {
+                      const anyH: any = h;
+                      const t = anyH.type as string | undefined;
+                      const label =
+                        t === "status" ? statusLabel(anyH.to as Status | null)
+                        : t === "price" ? `Bedrag ${euro(Number(anyH.to ?? 0))}`
+                        : t === "device" ? "Toestelgegevens aangepast"
+                        : t ? `Wijziging (${t})` : "Wijziging";
+                      return (
+                        <li key={`${lead.id}-hist-${i}`}>
+                          <span>{label}</span>
+                          <small>{fmtDate(anyH.at ?? undefined)}{anyH.by ? `, ${anyH.by}` : ""}</small>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
               </div>
-            </article>
+            </details>
           );
         })}
 
