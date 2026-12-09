@@ -33,3 +33,14 @@
 
 /* Reception detail starts close to the navigation; other modules retain their spacing. */
 .content:has(:global(.reception-detail)){padding-top:8px}
+
+/* Mobiel (9/12, Olivier): naam + afmelden rechtsboven in de donkere kopbalk naast het logo, niet in een aparte witte balk. */
+@media(max-width:760px){
+  .shell{position:relative}
+  .brand{padding-right:150px}
+  .topbar{position:absolute;top:0;right:0;z-index:41;min-height:64px;padding:0 14px;background:transparent;border-bottom:0}
+  .userName{color:#fff}
+  .avatar{background:#ffffff1a;color:#cfe6f3}
+  .account button,.account .iconButton{background:transparent;border-color:#ffffff33;color:#dbe7f0}
+  .account button:hover,.account .iconButton:hover{background:#ffffff14}
+}
