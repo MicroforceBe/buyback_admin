@@ -95,3 +95,19 @@ test('supplier CSV action authenticates before parsing and preserves transaction
  assert.match(sql,/IMPORT_REPLAY_MISMATCH/);assert.match(sql,/IMPORT_DEVICE_EXISTS/);
  assert.doesNotMatch(sql,/(?:update|insert into) public\.erp_articles/i);
 });
+test('supplier Device List (xlsx) uses Final Remarketing Price and keeps grading, errors and battery',async()=>{
+ const h=await new vm.SourceTextModule(stripTypeScriptTypes(fs.readFileSync(new URL('../../lib/supplierDeviceList.ts',import.meta.url),'utf8'),{mode:'strip'}));
+ await h.link(()=>{throw Error('Unexpected import');});await h.evaluate();
+ const parse=h.namespace.parseSupplierDeviceList;
+ const head=['Sticker Number','Product Group','Account Device Name ','Device Errors','Quality Class','Remarketing Price (VAT 0%)','Final Remarketing Price (VAT 0%)','Keyboard Layout','Serial Number','Battery Capacity'];
+ const laptop=['1','Laptops','Dell Latitude 5320 - i5/8192/260/W13"','Used case','Class B',165.3,123.81,'Nordic','csxyjl3','54%'];
+ const phone=['2','Smartphones','Apple iPhone 13 mini - 128GB','-','Class C',207,155.04,'Not selected',350971743014167,'-'];
+ const total=[null,null,null,null,null,'=SUM(F2:F3)','=SUM(G2:G3)',null,null,null];
+ const r=parse([head,laptop,phone,total]);
+ assert.equal(r.format,'device_list_v1');assert.equal(r.items.length,2);assert.equal(r.total_cents,27885);
+ assert.deepEqual(r.items[0],{imei_sn:'CSXYJL3',description:'Dell Latitude 5320 - i5/8192/260/W13" · toetsenbord Nordic',price_cents:12381,supplier_grading:'Class B',supplier_device_errors:'Used case',battery_percentage:54});
+ assert.deepEqual(r.items[1],{imei_sn:'350971743014167',description:'Apple iPhone 13 mini - 128GB',price_cents:15504,supplier_grading:'Class C',supplier_device_errors:null,battery_percentage:null});
+ assert.throws(()=>parse([head,laptop,laptop]),/dubbele/);
+ assert.throws(()=>parse([head.map(x=>x==='Serial Number'?'SN':x),laptop]),/Device List/);
+ assert.throws(()=>parse([head,laptop.map((v,i)=>i===6?'abc':v)]),/aankoopprijs/);
+});
