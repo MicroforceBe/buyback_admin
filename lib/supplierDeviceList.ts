@@ -34,7 +34,7 @@ export function parseSupplierDeviceList(rows:unknown[][]){
   items.push({imei_sn:sn,description,price_cents:prijs(cel('price'),n),supplier_grading:grade,supplier_device_errors:errors,battery_percentage:bat!=null&&bat>0&&bat<=100?bat:null});
  });
  if(!items.length||items.length>1000)throw Error('Een import bevat 1 tot 1000 toestellen.');
- // Olivier 9/12: gesorteerd op omschrijving, alfabetisch aflopend (Z → A); bij gelijke omschrijving op IMEI/SN.
- items.sort((x,y)=>y.description.localeCompare(x.description,'nl',{sensitivity:'base',numeric:true})||x.imei_sn.localeCompare(y.imei_sn));
+ // Olivier 9/12: gesorteerd op omschrijving, alfabetisch A → Z; bij gelijke omschrijving op IMEI/SN.
+ items.sort((x,y)=>x.description.localeCompare(y.description,'nl',{sensitivity:'base',numeric:true})||x.imei_sn.localeCompare(y.imei_sn));
  return {format:supplierDeviceListFormat,items,total_cents:items.reduce((s,x)=>s+x.price_cents,0)};
 }
