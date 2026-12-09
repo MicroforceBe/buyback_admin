@@ -24,7 +24,7 @@ export default async function ProofPage({ params }: { params: Promise<{ token: s
         {lead ? (
           <>
             <p style={{ margin: '0 0 20px', color: '#4a6074' }}>{t.sale}: {lead.order_code}, {lead.model}{lead.capacity_gb ? ` ${lead.capacity_gb} GB` : ''}</p>
-            <ProofForm token={token} lang={lang} received={lead.proof_status === 'received'} />
+            <ProofForm token={token} lang={lang} received={lead.proof_status === 'received'} retry={Array.isArray(lead.proof_files) && (lead.proof_files as { rejected?: boolean }[]).some((f) => f.rejected)} />
           </>
         ) : (
           <>

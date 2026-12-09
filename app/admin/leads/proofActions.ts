@@ -5,16 +5,16 @@ import { requireAccess } from '@/lib/security/access';
 import { getCurrentAdminUser } from '@/lib/getCurrentAdminUser';
 import { hasPermission } from '@/lib/adminPermissions';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { newProofToken, sendProofRequestMail, type ProofStatus } from '@/lib/leadProof';
+import { newProofToken, sendProofRequestMail, sendProofReviewMail, proofLang, PROOF_REJECT_REASONS, type ProofFile, type ProofStatus } from '@/lib/leadProof';
 
 // Bewijs van eigendom per lead (Olivier 9/12): vragen, in de winkel getoond, goedkeuren of afkeuren.
 const back = (msg: string) => redirect(`/admin/leads?msg=${encodeURIComponent(msg)}`);
 
 async function loadLead(id: string) {
   const { data } = await supabaseAdmin.from('buyback_leads')
-    .select('id,status,email,first_name,order_code,language,model,variant,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,proof_status,proof_token,status_history')
+    .select('id,status,email,first_name,order_code,language,model,variant,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,proof_status,proof_token,proof_files,status_history')
     .eq('id', id).maybeSingle();
-  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; model: string | null; variant: string | null; capacity_gb: number | null; final_price_cents: number | null; final_price_with_voucher_cents: number | null; wants_voucher: boolean | null; proof_status: ProofStatus | null; proof_token: string | null; status_history: unknown };
+  return data as null | { id: string; status: string | null; email: string | null; first_name: string | null; order_code: string | null; language: string | null; model: string | null; variant: string | null; capacity_gb: number | null; final_price_cents: number | null; final_price_with_voucher_cents: number | null; wants_voucher: boolean | null; proof_status: ProofStatus | null; proof_token: string | null; proof_files: unknown; status_history: unknown };
 }
 
 async function actor() {
@@ -76,18 +76,47 @@ export async function reviewProofAction(formData: FormData) {
   const by = await actor();
   const id = String(formData.get('id') ?? '');
   const decision = String(formData.get('decision') ?? '');
-  const note = String(formData.get('note') ?? '').trim().slice(0, 500);
+  const reasonKey = String(formData.get('reason') ?? '');
+  const free = String(formData.get('note') ?? '').trim().slice(0, 500);
   const lead = await loadLead(id);
   if (!lead) return back('not_found');
   if (lead.proof_status !== 'received') return back('proof_not_received');
   if (decision !== 'approved' && decision !== 'rejected') return back('proof_invalid_decision');
-  if (decision === 'rejected' && note.length < 3) return back('proof_reject_reason_required');
+  const now = new Date().toISOString();
+
+  if (decision === 'approved') {
+    const { error } = await supabaseAdmin.from('buyback_leads').update({
+      proof_status: 'approved', proof_note: null, proof_reviewed_at: now, proof_reviewed_by: by, proof_token: null,
+      status_history: withHistory(lead, { to: 'approved', by }),
+    }).eq('id', id);
+    if (error) return back(`update_error:${error.message}`);
+    revalidatePath('/admin/leads');
+    try { await sendProofReviewMail(lead, 'proof_approved'); } catch (e) {
+      return back(`proof_approved_mail_failed:${e instanceof Error ? e.message : 'onbekende fout'}`);
+    }
+    return back('proof_approved');
+  }
+
+  // Afkeuren: reden in de taal van de klant, nieuwe link, bewijs staat terug op 'gevraagd'.
+  const reason = PROOF_REJECT_REASONS[reasonKey];
+  if (!reason) return back('proof_reject_reason_required');
+  if (reasonKey === 'other' && free.length < 3) return back('proof_reject_reason_required');
+  const customerText = reasonKey === 'other' ? free : reason[proofLang(lead.language)];
+  const teamNote = reasonKey === 'other' ? free : reason.label + (free ? `. ${free}` : '');
+  const token = newProofToken();
+  try { await sendProofReviewMail(lead, 'proof_rejected', { token, reason: customerText }); } catch (e) {
+    return back(`proof_mail_failed:${e instanceof Error ? e.message : 'onbekende fout'}`);
+  }
+  const files = (Array.isArray(lead.proof_files) ? lead.proof_files : []) as ProofFile[];
+  const hist = withHistory(lead, { to: 'rejected', by, note: teamNote });
   const { error } = await supabaseAdmin.from('buyback_leads').update({
-    proof_status: decision, proof_note: note || null, proof_reviewed_at: new Date().toISOString(), proof_reviewed_by: by,
-    proof_token: null,
-    status_history: withHistory(lead, { to: decision, by, note: note || undefined }),
+    proof_status: 'requested', proof_token: token, proof_requested_at: now, proof_requested_by: by,
+    proof_note: teamNote, proof_reviewed_at: now, proof_reviewed_by: by,
+    proof_files: files.map((f) => ({ ...f, rejected: true })),
+    proof_declared_at: null, proof_declared_name: null,
+    status_history: [...hist, { type: 'proof', at: now, to: 'requested', by, note: 'nieuwe link na afkeuring' }],
   }).eq('id', id);
   if (error) return back(`update_error:${error.message}`);
   revalidatePath('/admin/leads');
-  back(decision === 'approved' ? 'proof_approved' : 'proof_rejected');
+  back('proof_rejected');
 }
