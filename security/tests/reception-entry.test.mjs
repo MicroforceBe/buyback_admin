@@ -105,6 +105,7 @@ test('supplier Device List (xlsx) uses Final Remarketing Price and keeps grading
  const total=[null,null,null,null,null,'=SUM(F2:F3)','=SUM(G2:G3)',null,null,null];
  const r=parse([head,laptop,phone,total]);
  assert.equal(r.format,'device_list_v1');assert.equal(r.items.length,2);assert.equal(r.total_cents,27885);
+ assert.deepEqual(r.items.map(i=>i.description.slice(0,4)),['Dell','Appl']);
  assert.deepEqual(r.items[0],{imei_sn:'CSXYJL3',description:'Dell Latitude 5320 - i5/8192/260/W13" · toetsenbord Nordic',price_cents:12381,supplier_grading:'Class B',supplier_device_errors:'Used case',battery_percentage:54});
  assert.deepEqual(r.items[1],{imei_sn:'350971743014167',description:'Apple iPhone 13 mini - 128GB',price_cents:15504,supplier_grading:'Class C',supplier_device_errors:null,battery_percentage:null});
  assert.throws(()=>parse([head,laptop,laptop]),/dubbele/);
