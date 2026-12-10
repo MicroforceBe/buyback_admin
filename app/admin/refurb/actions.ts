@@ -3,6 +3,7 @@
 import { parseReceptionBattery } from "@/lib/receptionBattery";
 import { parseRmaDays, rmaExpiryDate } from '@/lib/receptionTerms';
 import { requireAccess } from '@/lib/security/access';
+import { maskEmail } from '@/lib/email/sender';
 
 
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -135,7 +136,7 @@ async function isAdminServer(): Promise<boolean> {
       .maybeSingle();
 
     if (error) {
-      console.warn("[REFURB] isAdminServer lookup by email error", { email, error });
+      console.warn("[REFURB] isAdminServer lookup by email error", { email: maskEmail(email), error });
     } else if (data?.role && String(data.role).toLowerCase() === "admin") {
       return true;
     }
@@ -928,7 +929,7 @@ export async function createRefurbSupplier(input: {
 
   if (!user || !isAdmin) {
     console.warn("[REFURB] createRefurbSupplier forbidden for user", {
-      email: (user as any)?.email,
+      email: maskEmail((user as any)?.email),
       role: (user as any)?.role,
     });
     throw new Error("Je hebt geen rechten om leveranciers aan te maken.");

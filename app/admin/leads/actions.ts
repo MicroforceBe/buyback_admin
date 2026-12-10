@@ -269,7 +269,7 @@ async function createSendcloudLabel(after: any): Promise<CreateLabelResult> {
 
     console.info("[SENDCLOUD][V3 SHIPMENTS] create shipment start", {
       order_number: externalRef,
-      to: to.company_name || to.name,
+      to_country: to.country || null,
       country: from_country_code,
       hasKeys:
         !!process.env.SENDCLOUD_PUBLIC_KEY && !!process.env.SENDCLOUD_SECRET_KEY,

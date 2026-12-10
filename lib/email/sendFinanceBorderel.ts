@@ -2,6 +2,7 @@
 "use server";
 
 import { Resend } from "resend";
+import { maskEmail } from "@/lib/email/sender";
 import type { BuybackStatus } from "./templates";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
@@ -309,7 +310,7 @@ export async function sendFinanceBorderelMail(
       "[FINANCE][borderel] RESEND_API_KEY missing – mail wordt niet echt verstuurd"
     );
     console.info("[FINANCE][borderel] would send:", {
-      to,
+      to: maskEmail(to),
       subject: `[${brandName}] Aankoopborderel buyback-order ${orderRef}`,
     });
     return;
@@ -364,7 +365,7 @@ export async function sendFinanceBorderelMail(
         },
       ],
     });
-    console.info("[FINANCE][borderel] sent OK", { to, orderRef });
+    console.info("[FINANCE][borderel] sent OK", { to: maskEmail(to), orderRef });
   } catch (e: any) {
     console.error(
       "[FINANCE][borderel] send failed:",
