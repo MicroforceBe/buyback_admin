@@ -1010,6 +1010,8 @@ export default async function LeadsPage({
           ))}
         </select>
         <button className="bb-btn primary" type="submit">Zoeken</button>
+        {/* Olivier 10/12: altijd terug naar de standaardweergave, ook als de gekozen filters nog niet toegepast zijn. */}
+        <Link href="/admin/leads" className="bb-btn" title="Alle filters wissen en terug naar de standaardweergave">Filters wissen</Link>
         <details className={styles.more} open={moreFilterCount > 0 ? true : undefined}>
           <summary>Meer filters{moreFilterCount > 0 ? ` (${moreFilterCount})` : ""}</summary>
           <div className={styles.moreGrid}>
