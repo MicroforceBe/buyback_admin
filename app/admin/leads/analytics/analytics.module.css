@@ -129,4 +129,4 @@
   .grid2,.strip,.mini{grid-template-columns:1fr}
   .head h1{font-size:24px}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.wrap *{transition:none!important}}
