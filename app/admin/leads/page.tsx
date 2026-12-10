@@ -1,4 +1,5 @@
 import LocalDate from '@/app/admin/LocalDate';
+import { userName } from "@/lib/userName";
 import { requirePageAccess } from '@/lib/security/access';
 // app/admin/leads/page.tsx
 import Link from "next/link";
@@ -1255,7 +1256,7 @@ export default async function LeadsPage({
                       </p>
                     )}
                     {proof === "requested" && (
-                      <p className={styles.proofText}>Gevraagd {fmtDate(lead.proof_requested_at)}{lead.proof_requested_by ? ` door ${lead.proof_requested_by}` : ""}. De verkoper kan het opladen of in de winkel tonen.</p>
+                      <p className={styles.proofText}>Gevraagd {fmtDate(lead.proof_requested_at)}{lead.proof_requested_by ? ` door ${userName(lead.proof_requested_by)}` : ""}. De verkoper kan het opladen of in de winkel tonen.</p>
                     )}
                     {proof === "requested" && proofFiles.some((f) => f.rejected) && lead.proof_note && (
                       <p className={styles.proofText}>Vorig bewijs afgekeurd: {lead.proof_note}.</p>
@@ -1263,7 +1264,7 @@ export default async function LeadsPage({
                     {proof === "rejected" && <p className={styles.proofText}>Afgekeurd{lead.proof_note ? `: ${lead.proof_note}` : ""}.</p>}
                     {proof === "approved" && (
                       <p className={styles.proofText}>
-                        Goedgekeurd {fmtDate(lead.proof_reviewed_at)}{lead.proof_reviewed_by ? ` door ${lead.proof_reviewed_by}` : ""}.
+                        Goedgekeurd {fmtDate(lead.proof_reviewed_at)}{lead.proof_reviewed_by ? ` door ${userName(lead.proof_reviewed_by)}` : ""}.
                         {lead.proof_in_store && lead.proof_note ? ` ${lead.proof_note}` : ""}
                       </p>
                     )}
@@ -1376,7 +1377,7 @@ export default async function LeadsPage({
                       return (
                         <li key={`${lead.id}-hist-${i}`}>
                           <span>{label}</span>
-                          <small>{fmtDate(anyH.at ?? undefined)}{anyH.by ? `, ${anyH.by}` : ""}</small>
+                          <small>{fmtDate(anyH.at ?? undefined)}{anyH.by ? `, ${userName(anyH.by)}` : ""}</small>
                         </li>
                       );
                     })}
