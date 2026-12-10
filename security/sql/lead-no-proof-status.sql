@@ -107,3 +107,40 @@ insert into public.buyback_email_templates (key, language, subject, body_html) v
 <tr><td style="padding:18px 28px 24px;background:#0b1f33;color:#c9d5e0;font-size:12px;line-height:1.6;" align="center">Microforce BV · Brusselsesteenweg 441, 9050 Gentbrugge<br>
 <a href="https://microforce.be/en/pages/algemene-voorwaarden" style="color:#ffffff;">Terms and conditions</a> · <a href="https://microforce.be/en/pages/privacybeleid" style="color:#ffffff;">Privacy policy</a> · <a href="https://microforce.be/en/pages/buyback" style="color:#ffffff;">Sell a device</a></td></tr>
 </table></td></tr></table></body></html>') on conflict (key, language) do update set subject = excluded.subject, body_html = excluded.body_html;
+
+-- Statusovergangen in de databasetrigger (enforce_buyback_status_transition) aanvullen.
+do $do$
+declare d text;
+begin
+  d := pg_get_functiondef('public.enforce_buyback_status_transition'::regproc);
+  if position('check_failed_ownership' in d) > 0 then return; end if;
+  -- nieuwe status in de toegestane set
+  d := regexp_replace(d, '''check_failed_grading'',(\s+)''done''', '''check_failed_grading'',\1''check_failed_ownership'',\1''done''');
+  -- overgangen (Olivier 10/12): afkeuren zonder bewijs van eigendom als het toestel binnen is en een gevraagd bewijs niet goedgekeurd is
+  d := regexp_replace(d, '(\s+)IF NOT ok THEN', $r$
+  IF new_status = 'check_failed_ownership' THEN
+    IF old_status NOT IN ('received_store','shipment_received','check_passed','check_failed_technical','check_failed_grading') THEN
+      RAISE EXCEPTION 'Overgang van % naar % is niet toegestaan', old_status, new_status;
+    END IF;
+    IF NEW.proof_status IS NULL OR NEW.proof_status = 'approved' THEN
+      RAISE EXCEPTION 'Afgekeurd, geen bewijs van eigendom kan alleen als er een bewijs gevraagd is dat niet goedgekeurd is';
+    END IF;
+    ok := true;
+  END IF;
+  IF old_status = 'check_failed_ownership' THEN
+    IF new_status = 'check_passed' THEN
+      IF NOT (has_sku AND has_imei) THEN
+        RAISE EXCEPTION 'SKU + IMEI/SN vereist voor Afgekeurd, geen bewijs van eigendom -> Goedgekeurd';
+      END IF;
+      ok := true;
+    ELSIF new_status = 'cancelled' THEN
+      ok := true;
+    END IF;
+  END IF;
+\1IF NOT ok THEN$r$);
+  if position('check_failed_ownership'',' in d) = 0 or position('IF new_status = ''check_failed_ownership'' THEN' in d) = 0 then
+    raise exception 'Aanpassing triggerfunctie mislukt';
+  end if;
+  execute d;
+end
+$do$;
