@@ -21,6 +21,7 @@ type Status =
   | "check_passed"
   | "check_failed_technical"
   | "check_failed_grading"
+  | "check_failed_ownership"
   | "done"
   | "cancelled";
 
@@ -145,6 +146,7 @@ export default function DeviceCell(p: Props) {
     status === "check_passed" ||
     status === "check_failed_technical" ||
     status === "check_failed_grading" ||
+    status === "check_failed_ownership" ||
     status === "done" ||
     status === "cancelled";
 

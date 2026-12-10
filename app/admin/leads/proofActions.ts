@@ -10,7 +10,7 @@ import { newProofToken, sendProofRequestMail, sendProofReviewMail, proofLang, PR
 // Bewijs van eigendom per lead (Olivier 9/12): vragen, in de winkel getoond, goedkeuren of afkeuren.
 // Goedkeuren kan pas als het toestel binnen is en het serienummer of IMEI ingevuld is (Olivier 9/12),
 // zodat we het nummer op het bewijs met het toestel kunnen vergelijken.
-const DEVICE_IN_HOUSE = ['received_store', 'shipment_received', 'check_failed_technical', 'check_failed_grading'];
+const DEVICE_IN_HOUSE = ['received_store', 'shipment_received', 'check_failed_technical', 'check_failed_grading', 'check_failed_ownership'];
 const approveBlock = (lead: { status: string | null; imei_sn: string | null }) =>
   !DEVICE_IN_HOUSE.includes(String(lead.status)) ? 'proof_device_not_received' : !(lead.imei_sn ?? '').trim() ? 'proof_serial_missing' : null;
 
