@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requirePageAccess } from "@/lib/security/access";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getCurrentAdminUser } from "@/lib/getCurrentAdminUser";
-import { CHANNEL_LABEL } from "@/lib/leadAttribution";
+import { CHANNEL_LABEL, HEARD_VIA_LABEL, channelOfTouch, type Attribution } from "@/lib/leadAttribution";
 import { userName } from "@/lib/userName";
 import AnalyticsClient from "./AnalyticsClient";
 
@@ -38,6 +38,17 @@ export type Row = {
   failedAs: string | null;
   priceFrom: number | null; // eerste bod vóór een prijsaanpassing (cent)
   priceChanges: number;
+  // Herkomst (Olivier 10/12): alleen bron, campagne, zoekwoord en pagina, geen persoonsgegevens.
+  firstChannel: string;
+  source: string;
+  campaign: string | null;
+  term: string | null;
+  landing: string | null;
+  firstLanding: string | null;
+  clickAd: boolean;
+  visitToLeadH: number | null; // uren tussen eerste bezoek en aanvraag
+  heardVia: string | null;
+  tracked: boolean;
   receivedBy: string | null;
   approvedBy: string | null;
   doneBy: string | null;
@@ -85,7 +96,7 @@ export default async function LeadsAnalyticsPage() {
   const [{ data: leads, error }, { data: catalog }] = await Promise.all([
     supabaseAdmin
       .from("buyback_leads")
-      .select("id,order_code,created_at,status,source,delivery_method,shop_location,channel,model,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,cancel_reason,language,proof_status,postal_code,country,status_history")
+      .select("id,order_code,created_at,status,source,delivery_method,shop_location,channel,model,capacity_gb,final_price_cents,final_price_with_voucher_cents,wants_voucher,cancel_reason,language,proof_status,postal_code,country,status_history,attribution,heard_via")
       .neq("source", "test")
       .order("created_at", { ascending: true })
       .limit(20000),
@@ -105,6 +116,12 @@ export default async function LeadsAnalyticsPage() {
     const fail = firstTo((t) => FAILED.has(t));
     const prices = hist.filter((h) => h.type === "price" && typeof h.from === "number");
     const value = (l.wants_voucher && typeof l.final_price_with_voucher_cents === "number" ? l.final_price_with_voucher_cents : l.final_price_cents) ?? 0;
+    const att = (l.attribution ?? null) as Attribution | null;
+    const lt = att?.last ?? null, ft = att?.first ?? null;
+    const srcOf = (t: typeof lt) => (t?.utm_source ? t.utm_source : t?.referrer ? t.referrer : null);
+    const source = srcOf(lt) ?? srcOf(ft) ?? (att ? "(geen bron: direct)" : "(niet bijgehouden)");
+    const firstAt = ft?.at ?? lt?.at ?? null;
+    const visitToLeadH = firstAt ? Math.max(0, (new Date(l.created_at).getTime() - new Date(firstAt).getTime()) / 3600000) : null;
     const method = l.delivery_method === "ship" ? "ship" : l.delivery_method === "dropoff" || l.delivery_method === "store" ? "dropoff" : "other";
     return {
       id: l.id,
@@ -132,6 +149,16 @@ export default async function LeadsAnalyticsPage() {
       failedAs: typeof fail?.to === "string" ? fail.to : null,
       priceFrom: prices.length ? (prices[0].from as number) : null,
       priceChanges: prices.length,
+      firstChannel: att ? channelOfTouch(ft) ?? channelOfTouch(lt) ?? "direct" : "unknown",
+      source,
+      campaign: lt?.utm_campaign ?? ft?.utm_campaign ?? null,
+      term: lt?.utm_term ?? ft?.utm_term ?? null,
+      landing: lt?.landing ?? ft?.landing ?? null,
+      firstLanding: ft?.landing ?? null,
+      clickAd: !!(lt?.gclid || lt?.gbraid || lt?.wbraid || ft?.gclid || ft?.gbraid || ft?.wbraid),
+      visitToLeadH,
+      heardVia: l.heard_via ? HEARD_VIA_LABEL[l.heard_via] ?? l.heard_via : null,
+      tracked: !!att,
       receivedBy: rec?.by ? userName(rec.by) : null,
       approvedBy: appr?.by ? userName(appr.by) : null,
       doneBy: done?.by ? userName(done.by) : null,

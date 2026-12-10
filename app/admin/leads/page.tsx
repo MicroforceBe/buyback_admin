@@ -20,7 +20,6 @@ import { getCurrentAdminUser } from "@/lib/getCurrentAdminUser";
 import { hasPermission } from "@/lib/adminPermissions";
 import { redirect } from "next/navigation";
 import { Instrument_Sans } from "next/font/google";
-import { CHANNEL_LABEL } from "@/lib/leadAttribution";
 import { requestProofAction, proofShownInStoreAction, reviewProofAction } from "./proofActions";
 import { PROOF_REJECT_REASONS } from "@/lib/leadProof";
 
@@ -211,8 +210,6 @@ const SIDE_STAGES: { key: StageKey; label: string; statuses: Status[] }[] = [
 ];
 const stageOf = (s: Status | null | undefined): StageKey =>
   ([...STAGES, ...SIDE_STAGES, DONE_STAGE].find((x) => x.statuses.includes((s ?? "new") as Status))?.key ?? "new");
-const CHANNEL_SHORT: Record<string, string> = { organic_search: "Zoekmachine", email: "E-mail", google_business: "Bedrijfsprofiel", social_paid: "Social (advertentie)" };
-const channelLabel = (c?: string | null) => (c && c !== "unknown" ? CHANNEL_SHORT[c] ?? CHANNEL_LABEL[c] ?? c : null);
 function ago(ts?: string | null) {
   if (!ts) return "";
   const h = (Date.now() - new Date(ts).getTime()) / 36e5;
@@ -1121,7 +1118,6 @@ export default async function LeadsPage({
           const saveDisabled = !canEditStatusBase || (curr === "check_passed" && !canFinalizeLeads);
           const shippingVisible = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received", "check_passed", "check_failed_technical", "check_failed_grading", "check_failed_ownership", "done"].includes(curr);
           const canResync = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received"].includes(curr) && !lead.tracking_code && !lead.tracking_url && !lead.label_pdf_url;
-          const via = channelLabel(lead.channel);
           const history = Array.isArray(lead.status_history) ? lead.status_history.filter(Boolean) : [];
           const name = `${(lead.first_name ?? "").trim()} ${(lead.last_name ?? "").trim()}`.trim();
           const device = [lead.model, lead.capacity_gb ? `${lead.capacity_gb} GB` : null].filter(Boolean).join(" ");
@@ -1151,7 +1147,6 @@ export default async function LeadsPage({
                 <span className={styles.tags}>
                   <span className={styles.tag}>{lead.delivery_method === "ship" ? "Verzenden" : lead.delivery_method === "dropoff" ? `Binnenbrengen${lead.shop_location ? `, ${lead.shop_location}` : ""}` : "Levering onbekend"}</span>
                   <span className={styles.tag} data-kind={lead.wants_voucher ? "voucher" : "transfer"}>{lead.wants_voucher ? "Voucher" : "Overschrijving"}</span>
-                  {via && <span className={styles.tag} data-kind="via" title="Herkomst van deze lead">via {via}</span>}
                   {proof && <span className={styles.tag} data-kind={`proof-${proof}`}>{PROOF_LABEL[proof]}</span>}
                   {proofAdvised && <span className={styles.tag} data-kind="proof-advised">Bewijs aanbevolen</span>}
                 </span>
