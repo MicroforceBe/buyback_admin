@@ -133,12 +133,17 @@ function metrics(rows: Row[]): Metrics {
 }
 
 /* ---------- dimensies ---------- */
-type Dim = "cat" | "model" | "cap" | "channel" | "method" | "region" | "payout" | "lang";
+type Dim = "cat" | "model" | "cap" | "channel" | "firstChannel" | "source" | "campaign" | "landing" | "heard" | "method" | "region" | "payout" | "lang";
 const DIMS: { key: Dim; label: string }[] = [
   { key: "cat", label: "Categorie" },
   { key: "model", label: "Model" },
   { key: "cap", label: "Opslag" },
   { key: "channel", label: "Herkomst" },
+  { key: "firstChannel", label: "Eerste kanaal" },
+  { key: "source", label: "Bron" },
+  { key: "campaign", label: "Campagne" },
+  { key: "landing", label: "Landingspagina" },
+  { key: "heard", label: "Hoe ken je ons?" },
   { key: "method", label: "Levering" },
   { key: "region", label: "Regio" },
   { key: "payout", label: "Uitbetaling" },
@@ -150,6 +155,11 @@ function dimValue(r: Row, d: Dim, ch: Record<string, string>): string {
     case "model": return r.model;
     case "cap": return r.cap == null ? "Onbekend" : r.cap >= 1000 ? `${Math.round(r.cap / 1024)} TB` : `${r.cap} GB`;
     case "channel": return ch[r.channel] ?? r.channel;
+    case "firstChannel": return ch[r.firstChannel] ?? r.firstChannel;
+    case "source": return r.source;
+    case "campaign": return r.campaign ?? (r.tracked ? "(geen campagne)" : "(niet bijgehouden)");
+    case "landing": return r.landing ?? (r.tracked ? "(onbekend)" : "(niet bijgehouden)");
+    case "heard": return r.heardVia ?? "(niet ingevuld)";
     case "method": return r.method === "ship" ? "Verzenden" : r.shop ?? "Binnenbrengen";
     case "region": return r.region;
     case "payout": return r.voucher ? "Tegoedbon" : "Overschrijving";
@@ -187,6 +197,7 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
   const [vsDim, setVsDim] = useState<Dim>("method");
   const [vsSel, setVsSel] = useState<string[] | null>(null);
   const [vsMetric, setVsMetric] = useState<"n" | "done" | "value">("n");
+  const [onlyTracked, setOnlyTracked] = useState(true);
 
   // Keuzes uit de link lezen (één keer) en daarna bijhouden, zodat je een weergave kan delen.
   useEffect(() => {
@@ -401,6 +412,48 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
     for (const r of filtered) { add(r.receivedBy, r.receivedAt, "received"); add(r.approvedBy, r.approvedAt, "approved"); add(r.doneBy, r.doneAt, "done"); }
     return [...map.entries()].sort((a, b) => (b[1].received + b[1].approved + b[1].done) - (a[1].received + a[1].approved + a[1].done));
   }, [filtered, range]);
+
+  /* ---------- herkomst ---------- */
+  const origin = useMemo(() => {
+    const base = onlyTracked ? cur.filter((r) => r.tracked) : cur;
+    const basePrev = onlyTracked ? prev.filter((r) => r.tracked) : prev;
+    const label = (c: string) => channelLabels[c] ?? c;
+    const table = (rs: Row[], ps: Row[], f: (r: Row) => string | null, limit = 12) => {
+      const g = new Map<string, Row[]>(), gp = new Map<string, number>();
+      for (const r of rs) { const k = f(r); if (k) g.set(k, [...(g.get(k) ?? []), r]); }
+      for (const r of ps) { const k = f(r); if (k) gp.set(k, (gp.get(k) ?? 0) + 1); }
+      return [...g.entries()].map(([k, list]) => ({ k, ...metrics(list), prevN: gp.get(k) ?? 0, share: rs.length ? list.length / rs.length : 0 })).sort((a, b) => b.n - a.n).slice(0, limit);
+    };
+    const channels = table(base, basePrev, (r) => label(r.channel), 20);
+    const top = channels.slice(0, 4).map((c) => c.k);
+    const b = bucketList(range.from, range.to, range.gran);
+    const idx = new Map(b.map((k, i) => [k, i]));
+    const series = b.map((k) => ({ label: bucketLabel(k, range.gran), key: k, ...Object.fromEntries([...top, "Andere"].map((t) => [t, 0])) })) as Record<string, number | string>[];
+    for (const r of base) {
+      const i = idx.get(bucketOf(dayKey(r.created), range.gran));
+      if (i == null) continue;
+      const k = top.includes(label(r.channel)) ? label(r.channel) : "Andere";
+      series[i][k] = (series[i][k] as number) + 1;
+    }
+    const switches = new Map<string, number>();
+    for (const r of base) if (r.tracked && r.firstChannel !== r.channel) { const k = `${label(r.firstChannel)} → ${label(r.channel)}`; switches.set(k, (switches.get(k) ?? 0) + 1); }
+    const lag = base.map((r) => r.visitToLeadH).filter((x): x is number => x != null);
+    return {
+      base, channels, top, series,
+      sources: table(base, basePrev, (r) => r.source),
+      campaigns: table(base, basePrev, (r) => r.campaign),
+      terms: table(base, basePrev, (r) => r.term),
+      landings: table(base, basePrev, (r) => r.landing),
+      heard: [...table(cur, prev, (r) => r.heardVia, 10).map((x) => [x.k, x.n] as [string, number])],
+      heardMissing: cur.filter((r) => !r.heardVia).length,
+      switches: [...switches.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8),
+      tracked: cur.filter((r) => r.tracked).length,
+      ads: base.filter((r) => r.clickAd).length,
+      lagMed: median(lag) == null ? null : median(lag)! / 24,
+      sameDay: lag.length ? lag.filter((h) => h < 24).length / lag.length : null,
+      multiVisit: base.filter((r) => r.tracked && r.firstLanding != null && r.visitToLeadH != null && r.visitToLeadH >= 1).length,
+    };
+  }, [cur, prev, onlyTracked, channelLabels, range]);
 
   /* ---------- vergelijken: tot 4 waarden van één dimensie naast elkaar ---------- */
   const vs = useMemo(() => {
@@ -633,6 +686,89 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
           </div>
         </section>
       </div>
+
+      {/* ---------- herkomst ---------- */}
+      <section className={s.card}>
+        <div className={s.cardHead}>
+          <h2>Herkomst van de aanvragen</h2>
+          <label className={s.check}><input type="checkbox" checked={onlyTracked} onChange={(e) => setOnlyTracked(e.target.checked)} /> Alleen aanvragen met herkomst</label>
+        </div>
+        <p className={s.note}>Herkomst wordt bijgehouden sinds 3 december 2026. {nf.format(origin.tracked)} van de {nf.format(cur.length)} aanvragen in deze periode hebben herkomst. Het kanaal is het laatste bezoek met een herkenbare bron, het eerste kanaal is het allereerste bezoek.</p>
+        <div className={s.mini4}>
+          <div><span>Met herkomst</span><strong>{nf.format(origin.tracked)}</strong><small>{pct(cur.length ? origin.tracked / cur.length : null)} van de aanvragen</small></div>
+          <div><span>Via een Google Ads-klik</span><strong>{nf.format(origin.ads)}</strong><small>met klik-ID van Google</small></div>
+          <div><span>Eerste bezoek → aanvraag</span><strong>{days(origin.lagMed)}</strong><small>mediaan</small></div>
+          <div><span>Aanvraag op de dag van het eerste bezoek</span><strong>{pct(origin.sameDay)}</strong><small>de rest kwam later terug</small></div>
+        </div>
+
+        <div className={s.tableWrap}>
+          <table className={s.table}>
+            <thead><tr><th>Kanaal</th><th className={s.num}>Aanvragen</th>{range.cmp && <th className={s.num}>Δ vergelijking</th>}<th className={s.num}>Binnen</th><th className={s.num}>Afgewerkt</th><th className={s.num}>Conversie</th><th className={s.num}>Inkoopwaarde</th><th className={s.num}>Gem. prijs</th><th className={s.num}>Geannuleerd</th></tr></thead>
+            <tbody>
+              {origin.channels.map((r) => (
+                <tr key={r.k}>
+                  <td><div className={s.dimCell}><span>{r.k}</span><span className={s.shareBar} aria-hidden="true"><span style={{ width: `${r.share * 100}%` }} /></span></div></td>
+                  <td className={s.num}>{nf.format(r.n)} <small className={s.muted}>{pct(r.share)}</small></td>
+                  {range.cmp && <td className={s.num}><Delta cur={r.n} prev={r.prevN} /></td>}
+                  <td className={s.num}>{nf.format(r.received)}</td>
+                  <td className={s.num}>{nf.format(r.done)}</td>
+                  <td className={s.num}>{pct(r.conv)}</td>
+                  <td className={s.num}>{euro(r.value)}</td>
+                  <td className={s.num}>{r.avg == null ? "–" : euro(r.avg)}</td>
+                  <td className={s.num}>{pct(r.cancelRate)}</td>
+                </tr>
+              ))}
+              {!origin.channels.length && <tr><td colSpan={9} className={s.empty}>Geen aanvragen met herkomst in deze periode.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+
+        {origin.channels.length > 0 && (
+          <>
+            <h3 className={s.h3}>Aanvragen per kanaal per {range.gran === "day" ? "dag" : range.gran === "week" ? "week" : "maand"}</h3>
+            <Legend items={[...origin.top.map((t, i) => ({ c: SERIES[i], l: t })), { c: "#9aa8b5", l: "Andere" }]} />
+            <div className={s.chart} style={{ height: 240 }}>
+              <ResponsiveContainer>
+                <BarChart data={origin.series} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="22%">
+                  <CartesianGrid vertical={false} stroke="#e9eef2" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "#dce4eb" }} tick={{ fontSize: 12, fill: "#6f8293" }} interval="preserveStartEnd" minTickGap={16} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6f8293" }} width={36} />
+                  <Tooltip cursor={{ fill: "rgba(10,111,174,.06)" }} content={<VsTip sel={[...origin.top, "Andere"]} metric="n" colors={[...SERIES.slice(0, origin.top.length), "#9aa8b5"]} />} />
+                  {[...origin.top, "Andere"].map((t, i, arr) => <Bar key={t} dataKey={t} stackId="c" fill={i < origin.top.length ? SERIES[i] : "#9aa8b5"} stroke="#fff" strokeWidth={1} radius={i === arr.length - 1 ? [4, 4, 0, 0] : 0} isAnimationActive={false} />)}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        )}
+
+        <div className={s.grid2}>
+          <OriginTable title="Bronnen" note="UTM-bron of de website waarvan de bezoeker kwam" rows={origin.sources} />
+          <OriginTable title="Campagnes" note="UTM-campagne, bv. van Google Ads of de nieuwsbrief" rows={origin.campaigns} />
+          <OriginTable title="Landingspagina's" note="eerste pagina van het laatste bezoek" rows={origin.landings} />
+          {origin.terms.length > 0 ? <OriginTable title="Zoekwoorden" note="UTM-zoekwoord, als de advertentie dat meegeeft" rows={origin.terms} /> : (
+            <div>
+              <h3 className={s.h3}>Kanaalwissels</h3>
+              <p className={s.note}>Eerste bezoek via het ene kanaal, aanvraag via een ander.</p>
+              <BarList items={origin.switches} total={origin.switches.reduce((a, [, n]) => a + n, 0)} empty="Geen wissels: eerste en laatste kanaal waren telkens hetzelfde." />
+            </div>
+          )}
+        </div>
+
+        <div className={s.grid2}>
+          {origin.terms.length > 0 && (
+            <div>
+              <h3 className={s.h3}>Kanaalwissels</h3>
+              <p className={s.note}>Eerste bezoek via het ene kanaal, aanvraag via een ander.</p>
+              <BarList items={origin.switches} total={origin.switches.reduce((a, [, n]) => a + n, 0)} empty="Geen wissels: eerste en laatste kanaal waren telkens hetzelfde." />
+            </div>
+          )}
+          <div>
+            <h3 className={s.h3}>Antwoord op "Hoe ken je ons?"</h3>
+            <p className={s.note}>{nf.format(origin.heardMissing)} van de {nf.format(cur.length)} aanvragen hebben geen antwoord.</p>
+            <BarList items={origin.heard} total={origin.heard.reduce((a, [, n]) => a + n, 0)} empty="Nog geen antwoorden in deze periode." />
+          </div>
+        </div>
+      </section>
 
       {/* ---------- vergelijken ---------- */}
       <section className={s.card}>
@@ -945,13 +1081,30 @@ function OutcomeTip({ active, payload }: any) {
   );
 }
 
-function VsTip({ active, payload, sel, metric }: any) {
+function VsTip({ active, payload, sel, metric, colors }: any) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
     <div className={s.tip}>
       <strong>{p.label}</strong>
-      {(sel as string[]).map((v, i) => <div key={v}><i style={{ background: SERIES[i] }} />{v} <b>{metric === "value" ? `€ ${nf.format(p[v] ?? 0)}` : nf.format(p[v] ?? 0)}</b></div>)}
+      {(sel as string[]).map((v, i) => <div key={v}><i style={{ background: colors?.[i] ?? SERIES[i] }} />{v} <b>{metric === "value" ? `€ ${nf.format(p[v] ?? 0)}` : nf.format(p[v] ?? 0)}</b></div>)}
+    </div>
+  );
+}
+
+function OriginTable({ title, note, rows }: { title: string; note: string; rows: (Metrics & { k: string; prevN: number; share: number })[] }) {
+  return (
+    <div>
+      <h3 className={s.h3}>{title}</h3>
+      <p className={s.note}>{note}</p>
+      {rows.length ? (
+        <div className={s.tableWrap}>
+          <table className={s.table}>
+            <thead><tr><th>{title.replace(/s$|'s$/, "")}</th><th className={s.num}>Aanvragen</th><th className={s.num}>Afgewerkt</th><th className={s.num}>Conversie</th><th className={s.num}>Waarde</th></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.k}><td className={s.wrapCell}>{r.k}</td><td className={s.num}>{nf.format(r.n)}</td><td className={s.num}>{nf.format(r.done)}</td><td className={s.num}>{pct(r.conv)}</td><td className={s.num}>{euro(r.value)}</td></tr>)}</tbody>
+          </table>
+        </div>
+      ) : <p className={s.empty}>Geen gegevens in deze periode.</p>}
     </div>
   );
 }
