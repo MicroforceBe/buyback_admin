@@ -13,7 +13,6 @@ import {
   trackingBlock,
   payoutTexts,
   step2Label,
-  cancelReasonLine,
   shopInfoCard,
   deviceLabel,
   templateKeys,
@@ -550,7 +549,8 @@ async function buildStyleVars(
       lang
     ),
     tracking_block: trackingBlock(ctx.tracking_url, lang),
-    cancel_reason_line: cancelReasonLine(ctx.cancel_reason, lang),
+    // Olivier 10/12: reden van annulatie alleen intern, niet in de mail.
+    cancel_reason_line: "",
     step2: step2Label(ctx.delivery_method, lang),
     ...payout,
   };
@@ -582,11 +582,7 @@ export async function renderStatusEmail(
         <p>De status van je buyback-aanvraag is gewijzigd naar: <strong>${escapeHtml(
           status
         )}</strong>.</p>
-        ${
-          status === "cancelled" && ctx.cancel_reason
-            ? `<p>Reden van annulatie: <strong>${escapeHtml(ctx.cancel_reason)}</strong>.</p>`
-            : ""
-        }
+
       </div>
     `;
     return { subject: fallbackSubject, html: fallbackHtml };
