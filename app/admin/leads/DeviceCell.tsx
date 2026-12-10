@@ -36,6 +36,8 @@ type Props = {
   used_parts_skus: string[] | null;
   status?: string | null;
   canEdit?: boolean;
+  /** Altijd open tonen, zonder eigen uitklapknop (leads-pagina 9/12). */
+  expanded?: boolean;
   labelReady?: boolean;
   labelIssues?: string[];
   partsWarning?: string;
@@ -115,7 +117,7 @@ function SkuAutocompleteInput({ value, name, invalid, onValueChange }: {value: s
 }
 
 export default function DeviceCell(p: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(p.expanded ?? false);
   const [missing, setMissing] = useState<string[]>([]);
   const [draftSku,setDraftSku]=useState(p.sku??'');
   const [draftSerial,setDraftSerial]=useState(p.imei_sn??'');
@@ -188,14 +190,14 @@ export default function DeviceCell(p: Props) {
           </div>
         </div>
 
-        <button
+        {!p.expanded && <button
           type="button"
           onClick={() => setOpen((o) => !o)}
           className="text-xs px-2 h-7 border rounded"
           aria-expanded={open}
         >
           {open ? "▴" : "▾"}
-        </button>
+        </button>}
       </div>
 
       {open && (

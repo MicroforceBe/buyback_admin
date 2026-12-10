@@ -269,7 +269,7 @@ async function createSendcloudLabel(after: any): Promise<CreateLabelResult> {
 
     console.info("[SENDCLOUD][V3 SHIPMENTS] create shipment start", {
       order_number: externalRef,
-      to: to.company_name || to.name,
+      to_country: to.country || null,
       country: from_country_code,
       hasKeys:
         !!process.env.SENDCLOUD_PUBLIC_KEY && !!process.env.SENDCLOUD_SECRET_KEY,
@@ -855,6 +855,11 @@ export async function updateLeadInlineAction(formData: FormData) {
   const statusIssues = getLeadStatusIssues(String(patch.status ?? ''), effectiveFields);
   if (statusIssues.length) {
     redirect('/admin/leads?msg=lead_validation_failed&fields=' + encodeURIComponent(statusIssues.join(',')));
+  }
+  // Olivier 9/12: is er bewijs van eigendom gevraagd, dan pas Goedgekeurd of Afgewerkt na goedkeuring van dat bewijs.
+  const proofStatus = (before as any).proof_status as string | null | undefined;
+  if ((patch.status === 'check_passed' || patch.status === 'done') && proofStatus && proofStatus !== 'approved') {
+    redirect(`/admin/leads?msg=${encodeURIComponent('proof_required')}`);
   }
   // Free text is allowed while processing a lead. Only the successful-check
   // transition requires an existing ERP SKU, including a SKU submitted together.

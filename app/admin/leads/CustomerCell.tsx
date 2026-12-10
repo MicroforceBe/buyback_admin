@@ -18,6 +18,8 @@ type Props = {
   phone: string | null;
   email: string | null; // read-only
   canEdit?: boolean;
+  /** Altijd open tonen, zonder eigen uitklapknop (leads-pagina 9/12). */
+  expanded?: boolean;
 };
 
 const input = "bb-input h-9 text-xs px-2 py-1";
@@ -26,7 +28,7 @@ const copyBtn =
   "inline-flex items-center justify-center h-7 w-7 rounded border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 disabled:opacity-40 disabled:cursor-not-allowed";
 
 export default function CustomerCell(p: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(p.expanded ?? false);
   const missingCustomer = !p.customer_number || p.customer_number.trim() === "";
   const canEdit = p.canEdit ?? true;
 
@@ -91,7 +93,7 @@ export default function CustomerCell(p: Props) {
           </div>
         </div>
 
-        <button
+        {!p.expanded && <button
           type="button"
           onClick={() => setOpen((o) => !o)}
           className="text-xs px-2 h-7 border rounded"
@@ -99,7 +101,7 @@ export default function CustomerCell(p: Props) {
           title={open ? "Sluiten" : "Bewerken"}
         >
           {open ? "▴" : "▾"}
-        </button>
+        </button>}
       </div>
 
       {open && (
