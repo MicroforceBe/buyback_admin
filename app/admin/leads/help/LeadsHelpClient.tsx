@@ -258,7 +258,7 @@ const sections: HelpSection[] = [
             { label: "Reminder 2 Binnenbrengen", tone: "yellow" },
             { label: "Reminder 3 Binnenbrengen", tone: "yellow" },
             { label: "Ontvangen in de winkel", tone: "blue" },
-            { label: "Controle succesvol of gefaald", tone: "green" },
+            { label: "Goedgekeurd of afgekeurd", tone: "green" },
             { label: "Afgewerkt / Geannuleerd", tone: "red" },
           ]}
         />
@@ -287,7 +287,7 @@ const sections: HelpSection[] = [
             { label: "Reminder 2 Opzenden", tone: "yellow" },
             { label: "Reminder 3 Opzenden", tone: "yellow" },
             { label: "Zending ontvangen", tone: "blue" },
-            { label: "Controle succesvol of gefaald", tone: "green" },
+            { label: "Goedgekeurd of afgekeurd", tone: "green" },
             { label: "Afgewerkt / Geannuleerd", tone: "red" },
           ]}
         />
@@ -328,13 +328,13 @@ const sections: HelpSection[] = [
           <InfoBox title="Zending ontvangen" tone="blue">
             Het pakket is effectief ontvangen.
           </InfoBox>
-          <InfoBox title="Controle succesvol" tone="green">
+          <InfoBox title="Goedgekeurd" tone="green">
             Het toestel is goedgekeurd.
           </InfoBox>
-          <InfoBox title="Controle gefaald, technisch defect" tone="red">
+          <InfoBox title="Afgekeurd, technisch defect" tone="red">
             Er is een technisch probleem vastgesteld.
           </InfoBox>
-          <InfoBox title="Controle gefaald, gradering" tone="red">
+          <InfoBox title="Afgekeurd, gradering" tone="red">
             De werkelijke staat of gradering wijkt af van wat opgegeven werd.
           </InfoBox>
           <InfoBox title="Afgewerkt" tone="green">
@@ -363,16 +363,16 @@ const sections: HelpSection[] = [
               <strong>Geannuleerd</strong>.
             </li>
             <li>
-              Voor <strong>Controle gefaald</strong>-statussen moet{" "}
+              Voor <strong>Afgekeurd</strong>-statussen moet{" "}
               <strong>IMEI/SN</strong> ingevuld zijn.
             </li>
             <li>
-              Voor <strong>Controle succesvol</strong> moeten klantnummer, SKU,
+              Voor <strong>Goedgekeurd</strong> moeten klantnummer, SKU,
               IMEI/SN, batterijpercentage en gebruikte onderdelen ingevuld zijn.
             </li>
             <li>
               <strong>Afgewerkt</strong> kan alleen na{" "}
-              <strong>Controle succesvol</strong>.
+              <strong>Goedgekeurd</strong>.
             </li>
             <li>
               <strong>Afgewerkt</strong> en <strong>Geannuleerd</strong> zijn
@@ -682,8 +682,8 @@ export default function LeadsHelpClient() {
           <div className="rounded-2xl bg-white border border-gray-200 p-4 shadow-sm">
             <div className="text-xs font-medium text-gray-500">Controle</div>
             <div className="mt-1 text-sm text-gray-800">
-              Voor <strong>Controle gefaald</strong> is IMEI/SN vereist. Voor{" "}
-              <strong>Controle succesvol</strong> zijn meerdere velden verplicht.
+              Voor <strong>Afgekeurd</strong> is IMEI/SN vereist. Voor{" "}
+              <strong>Goedgekeurd</strong> zijn meerdere velden verplicht.
             </div>
           </div>
 

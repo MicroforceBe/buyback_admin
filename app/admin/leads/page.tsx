@@ -57,14 +57,14 @@ const STATUS_OPTIONS: { value: Status; label: string }[] = [
   { value: "reminder_2_ship", label: "Reminder 2 Opzenden" },
   { value: "reminder_3_ship", label: "Reminder 3 Opzenden" },
   { value: "shipment_received", label: "Zending ontvangen" },
-  { value: "check_passed", label: "Controle succesvol" },
+  { value: "check_passed", label: "Goedgekeurd" },
   {
     value: "check_failed_technical",
-    label: "Controle gefaald, technisch defect",
+    label: "Afgekeurd, technisch defect",
   },
   {
     value: "check_failed_grading",
-    label: "Controle gefaald, gradering",
+    label: "Afgekeurd, gradering",
   },
   { value: "done", label: "Afgewerkt" },
   { value: "cancelled", label: "Geannuleerd" },
@@ -591,19 +591,19 @@ export default async function LeadsPage({
         return [
           {
             value: "check_passed",
-            label: "Controle succesvol",
+            label: "Goedgekeurd",
             ok: hasSKU && hasIMEI,
             reason: "SKU + IMEI/SN vereist",
           },
           {
             value: "check_failed_technical",
-            label: "Controle gefaald, technisch defect",
+            label: "Afgekeurd, technisch defect",
             ok: hasIMEI,
             reason: "IMEI/SN vereist",
           },
           {
             value: "check_failed_grading",
-            label: "Controle gefaald, gradering",
+            label: "Afgekeurd, gradering",
             ok: hasIMEI,
             reason: "IMEI/SN vereist",
           },
@@ -614,7 +614,7 @@ export default async function LeadsPage({
         return [
           {
             value: "check_passed",
-            label: "Controle succesvol",
+            label: "Goedgekeurd",
             ok: hasSKU && hasIMEI,
             reason: "SKU + IMEI/SN vereist",
           },

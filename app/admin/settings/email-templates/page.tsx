@@ -92,18 +92,18 @@ const ORDER_STATUS_KEYS: StatusMeta[] = [
   },
   {
     key: "check_passed",
-    label: "Controle succesvol",
+    label: "Goedgekeurd",
     description: "E-mail wanneer de controle is goedgekeurd.",
   },
   {
     key: "check_failed_technical",
-    label: "Controle gefaald, technisch defect",
+    label: "Afgekeurd, technisch defect",
     description:
       "E-mail wanneer de controle faalt omwille van een technisch defect.",
   },
   {
     key: "check_failed_grading",
-    label: "Controle gefaald, gradering",
+    label: "Afgekeurd, gradering",
     description:
       "E-mail wanneer de controle faalt door een afwijking in de gradering.",
   },
