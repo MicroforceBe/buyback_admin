@@ -214,4 +214,6 @@
 .booksRow dd{margin:0;display:flex;align-items:center;gap:6px;min-width:0}
 .booksValue{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:var(--ink);overflow-wrap:anywhere;user-select:all}
 .booksCopy{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;background:none;color:#4a5b6b;cursor:pointer;border-radius:6px}
+.booksRow dd.booksParts{flex-direction:column;align-items:flex-start;gap:2px}
+.booksPart{display:flex;align-items:center;gap:6px}
 @media (max-width:640px){.booksRow{grid-template-columns:1fr}}
