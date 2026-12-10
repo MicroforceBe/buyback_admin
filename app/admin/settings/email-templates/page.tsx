@@ -108,6 +108,16 @@ const ORDER_STATUS_KEYS: StatusMeta[] = [
       "E-mail wanneer de controle faalt door een afwijking in de gradering.",
   },
   {
+    key: "check_failed_ownership_dropoff",
+    label: "Afgekeurd, geen bewijs van eigendom (binnengebracht)",
+    description: "E-mail wanneer de klant geen bewijs van eigendom kan voorleggen: toestel ophalen in de winkel.",
+  },
+  {
+    key: "check_failed_ownership_ship",
+    label: "Afgekeurd, geen bewijs van eigendom (opgestuurd)",
+    description: "E-mail wanneer de klant geen bewijs van eigendom kan voorleggen: toestel wordt teruggestuurd.",
+  },
+  {
     key: "done",
     label: "Afgewerkt",
     description: "Slotsituatie: buyback-order is volledig afgehandeld.",

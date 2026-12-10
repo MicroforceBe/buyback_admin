@@ -40,6 +40,7 @@ const ALLOWED_STATUSES: Status[] = [
   "check_passed",
   "check_failed_technical",
   "check_failed_grading",
+  "check_failed_ownership",
   "done",
   "cancelled",
 ];
@@ -861,6 +862,13 @@ export async function updateLeadInlineAction(formData: FormData) {
   if ((patch.status === 'check_passed' || patch.status === 'done') && proofStatus && proofStatus !== 'approved') {
     redirect(`/admin/leads?msg=${encodeURIComponent('proof_required')}`);
   }
+  // Olivier 10/12: afkeuren zonder bewijs van eigendom alleen als het toestel binnen is en een gevraagd bewijs niet goedgekeurd is.
+  if (patch.status === 'check_failed_ownership') {
+    const prev = String((before as any).status ?? '');
+    const inHouse = ['received_store', 'shipment_received', 'check_passed', 'check_failed_technical', 'check_failed_grading'].includes(prev);
+    if (!inHouse) redirect(`/admin/leads?msg=${encodeURIComponent('proof_device_not_received')}`);
+    if (!proofStatus || proofStatus === 'approved') redirect(`/admin/leads?msg=${encodeURIComponent('no_proof_not_requested')}`);
+  }
   // Free text is allowed while processing a lead. Only the successful-check
   // transition requires an existing ERP SKU, including a SKU submitted together.
   const skuToCheck = patch.status === 'check_passed' ? effectiveFields.sku : null;
@@ -1057,6 +1065,7 @@ export async function updateLeadInlineAction(formData: FormData) {
     "check_passed",
     "check_failed_technical",
     "check_failed_grading",
+    "check_failed_ownership",
     "done",
     "cancelled",
   ];

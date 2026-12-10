@@ -14,6 +14,7 @@ import {
   payoutTexts,
   step2Label,
   cancelReasonLine,
+  shopInfoCard,
   deviceLabel,
   templateKeys,
   lockTexts,
@@ -33,6 +34,7 @@ export type BuybackStatus =
   | "check_passed"
   | "check_failed_technical"
   | "check_failed_grading"
+  | "check_failed_ownership"
   | "done"
   | "cancelled";
 
@@ -528,6 +530,16 @@ async function buildStyleVars(
     sell_url: sellUrl(lang),
     shop_name: ctx.shop_location || "",
     shop_card: shopCard(
+      {
+        name: ctx.shop_location,
+        address1: ctx.shop_address1,
+        zip: ctx.shop_zip,
+        city: ctx.shop_city,
+        opening_hours: ctx.opening_hours,
+      },
+      lang
+    ),
+    shop_info: shopInfoCard(
       {
         name: ctx.shop_location,
         address1: ctx.shop_address1,
