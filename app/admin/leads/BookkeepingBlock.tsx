@@ -12,8 +12,9 @@ export default function BookkeepingBlock(p: { orderCode: string | null; customer
     { label: "Klantnummer", value: (p.customerNumber ?? "").trim() },
     { label: "SKU", value: (p.sku ?? "").trim() },
     { label: "IMEI/SN", value: (p.imei ?? "").trim() },
-    { label: "Gebruikte onderdelen", value: (p.parts ?? []).map((x) => String(x).trim()).filter(Boolean).join(", ") },
   ];
+  // Olivier 10/12: elke onderdeel-SKU apart kopieerbaar.
+  const parts = (p.parts ?? []).map((x) => String(x).trim()).filter(Boolean);
   const [copied, setCopied] = useState<string | null>(null);
   async function copy(key: string, text: string) {
     try {
@@ -24,7 +25,10 @@ export default function BookkeepingBlock(p: { orderCode: string | null; customer
       setCopied(null);
     }
   }
-  const all = rows.map((r) => `${r.label}: ${r.value || "-"}`).join("\n");
+  const all = [...rows.map((r) => `${r.label}: ${r.value || "-"}`), `Gebruikte onderdelen: ${parts.length ? parts.join(", ") : "-"}`].join("\n");
+  const copyIcon = (key: string) => copied === key ? "✓" : (
+    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+  );
   return (
     <section className={styles.books} aria-label="Gegevens voor de boekhouding">
       <div className={styles.booksHead}>
@@ -49,6 +53,17 @@ export default function BookkeepingBlock(p: { orderCode: string | null; customer
             </dd>
           </div>
         ))}
+        <div className={styles.booksRow}>
+          <dt>Gebruikte onderdelen</dt>
+          <dd className={styles.booksParts}>
+            {parts.length ? parts.map((sku, i) => (
+              <span key={sku + i} className={styles.booksPart}>
+                <span className={styles.booksValue}>{sku}</span>
+                <button type="button" className={styles.booksCopy} onClick={() => copy("part" + i, sku)} aria-label={`Onderdeel ${sku} kopiëren`} title="Kopiëren">{copyIcon("part" + i)}</button>
+              </span>
+            )) : <span className={styles.booksValue}>–</span>}
+          </dd>
+        </div>
       </dl>
     </section>
   );
