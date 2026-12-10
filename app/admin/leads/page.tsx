@@ -13,6 +13,7 @@ import DeviceCell from "./DeviceCell";
 import styles from "./leads.module.css";
 import {getLeadLabelReadiness} from "./labelData";
 import LeadStatusForm from "./LeadStatusForm";
+import BookkeepingBlock from "./BookkeepingBlock";
 import { leadValidationMessage } from "@/lib/leadDeviceValidation";
 import { getCurrentAdminUser } from "@/lib/getCurrentAdminUser";
 import { hasPermission } from "@/lib/adminPermissions";
@@ -1199,6 +1200,9 @@ export default async function LeadsPage({
                     status={lead.status as Status | null}
                     canEdit={editable(lead.status)}
                   />
+                  {(curr === "check_passed" || curr === "done") && (
+                    <BookkeepingBlock orderCode={lead.order_code} customerNumber={lead.customer_number} sku={lead.sku} imei={lead.imei_sn} parts={lead.used_parts_skus} />
+                  )}
                 </section>
 
                 <section className={styles.pBlock} aria-label="Bedrag en status">
