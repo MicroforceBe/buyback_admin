@@ -34,14 +34,16 @@
 .stageAll[aria-current],.stage[aria-current]{background:var(--ink);color:#fff}
 .stageAll[aria-current] .stageNum,.stage[aria-current] .stageNum{color:#8bdcf7}
 .track li:has(.stage[aria-current])::after{background:var(--ink);border-color:var(--ink)}
-.track li[data-stage=waiting]{display:flex;flex-direction:column}
-.track li[data-stage=waiting] .stage{flex:1;height:auto;padding-bottom:8px}
-.split{display:flex;flex-wrap:wrap;gap:4px;padding:0 12px 10px}
-.split a{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--line2);border-radius:999px;background:var(--card);color:var(--ink2);font-size:12px;text-decoration:none;white-space:nowrap}
+/* Olivier 10/12: alle fases even hoog en bovenaan uitgelijnd. Onder "Wacht op toestel" een rustig rasterje per kanaal en winkel. */
+.track li{min-height:120px}
+.stageAll,.stage{justify-content:flex-start;padding:16px 18px 40px}
+.split{position:absolute;left:18px;right:18px;bottom:12px;z-index:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 18px}
+.split a{display:flex;justify-content:space-between;gap:8px;color:var(--ink2);font-size:12px;line-height:16px;text-decoration:none;white-space:nowrap}
 .split a strong{color:var(--ink);font-weight:600}
-.split a:hover{background:#eef4f7}
-.split a[aria-current]{background:var(--ink);border-color:var(--ink);color:#fff}
-.split a[aria-current] strong{color:#8bdcf7}
+.split a:hover{text-decoration:underline}
+.split a[aria-current]{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.track li:has(.stage[aria-current]) .split a{color:#c9dbe6}
+.track li:has(.stage[aria-current]) .split a strong{color:#fff}
 .side{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:150px;padding:8px 6px}
 .sideLink{display:flex;justify-content:space-between;gap:14px;padding:5px 10px;border-radius:8px;color:var(--ink2);font-size:13px;text-decoration:none}
 .sideLink strong{color:var(--ink);font-weight:600}
