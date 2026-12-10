@@ -1,6 +1,7 @@
 'use client';
 
 import { useTransition } from 'react';
+import { userName } from "@/lib/userName";
 import { logoutAction } from './logout/actions';
 
 type Props = {
@@ -22,7 +23,7 @@ export default function AdminTopbar({ currentUserEmail }: Props) {
       <div className="flex items-center gap-3 text-sm">
         {currentUserEmail && (
           <span className="text-gray-600">
-            Ingelogd als <strong>{currentUserEmail}</strong>
+            Ingelogd als <strong>{userName(currentUserEmail)}</strong>
           </span>
         )}
         <button

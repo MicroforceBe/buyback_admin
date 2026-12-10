@@ -1,5 +1,6 @@
 // Catalogue report: products with weak photos, missing categories, missing or wrong properties.
 import Link from 'next/link';
+import { userName } from "@/lib/userName";
 import { requirePageAccess } from '@/lib/security/access';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { shopifyConfig } from '@/lib/shopify/client';
@@ -76,7 +77,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           <section className="rounded-2xl border bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <h2 className="text-lg font-semibold">Rapport van {fmt(report.created_at)} · {report.checked} producten nagekeken · {all.length} met minstens één probleem</h2>
-              <span className="text-xs text-slate-500">door {report.created_by}{reports && reports.length > 1 ? ' · eerdere: ' : ''}{(reports ?? []).slice(1, 5).map(r => <Link key={r.id} href={`${PATH}?report=${r.id}`} className="ml-2 text-sky-700 hover:underline">{fmt(r.created_at)}</Link>)}</span>
+              <span className="text-xs text-slate-500">door {userName(report.created_by)}{reports && reports.length > 1 ? ' · eerdere: ' : ''}{(reports ?? []).slice(1, 5).map(r => <Link key={r.id} href={`${PATH}?report=${r.id}`} className="ml-2 text-sky-700 hover:underline">{fmt(r.created_at)}</Link>)}</span>
             </div>
             {ISSUE_GROUPS.map(g => (
               <div key={g.label} className="mt-4">
@@ -172,7 +173,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
               <table className="mt-2 min-w-full text-left text-sm">
                 <tbody className="divide-y">
                   {(fixLog ?? []).map(l => (
-                    <tr key={l.id}><td className="py-1.5 pr-4">{fmt(l.created_at)}</td><td className="pr-4">{l.title}</td><td className="pr-4">{({ condition: 'Uiterlijk', category: 'Categorie', seo: 'SEO invullen', seo_replace: 'SEO vervangen', description: 'Beschrijving', heading: 'Koppen', clean: 'Opschonen', alt_photo: 'Alt foto\'s', alt_photo_replace: 'Alt vervangen', alt_text: 'Alt beschrijving', revert: 'Teruggedraaid' } as Record<string, string>)[l.kind] ?? l.kind}</td><td className={`pr-4 ${l.result === 'ok' ? 'text-green-700' : l.result === 'failed' ? 'text-red-700' : 'text-amber-700'}`}>{{ ok: 'gelukt', skipped: 'overgeslagen', failed: 'mislukt' }[l.result as string] ?? l.result}</td><td className="text-slate-600">{l.detail} · {l.actor}</td>
+                    <tr key={l.id}><td className="py-1.5 pr-4">{fmt(l.created_at)}</td><td className="pr-4">{l.title}</td><td className="pr-4">{({ condition: 'Uiterlijk', category: 'Categorie', seo: 'SEO invullen', seo_replace: 'SEO vervangen', description: 'Beschrijving', heading: 'Koppen', clean: 'Opschonen', alt_photo: 'Alt foto\'s', alt_photo_replace: 'Alt vervangen', alt_text: 'Alt beschrijving', revert: 'Teruggedraaid' } as Record<string, string>)[l.kind] ?? l.kind}</td><td className={`pr-4 ${l.result === 'ok' ? 'text-green-700' : l.result === 'failed' ? 'text-red-700' : 'text-amber-700'}`}>{{ ok: 'gelukt', skipped: 'overgeslagen', failed: 'mislukt' }[l.result as string] ?? l.result}</td><td className="text-slate-600">{l.detail} · {userName(l.actor)}</td>
                       <td className="pl-3">{(l.kind === 'seo' || l.kind === 'seo_replace' || l.kind === 'heading' || l.kind === 'clean' || l.kind === 'alt_photo' || l.kind === 'alt_photo_replace' || l.kind === 'alt_text') && l.result === 'ok' && (reverted.has(l.id) ? <span className="text-xs text-slate-400">teruggedraaid</span> : (
                         <form action={revertFixAction}><input type="hidden" name="report" value={report.id} /><input type="hidden" name="fix" value={l.id} /><button className="rounded border px-2 py-0.5 text-xs hover:bg-slate-50">Terugdraaien</button></form>
                       ))}</td></tr>
