@@ -15,6 +15,24 @@ type Props = {
   overdueTitle?: string;
 };
 
+// Olivier 10/12: uitgebreide lijst, reden alleen intern (niet in de annuleringsmail).
+const CANCEL_REASONS = [
+  'Klant heeft zich bedacht',
+  'Klant niet akkoord met nieuwe prijs',
+  'Klant vindt dat het te lang duurt',
+  'Technische problemen met toestel',
+  'Toestel niet binnengebracht of opgestuurd',
+  'Toestel elders verkocht',
+  'Dubbele aanvraag',
+  'Toestel nog vergrendeld of onder beheer',
+  'Toestel gestolen of geblokkeerd',
+  'Verkeerd toestel of model opgegeven',
+  'Klant niet bereikbaar',
+  'Fake order',
+  'Test Order',
+];
+const OTHER = 'Andere reden';
+
 export default function LeadStatusForm(p: Props) {
   const [status, setStatus] = useState(p.currentStatus);
   const [reason, setReason] = useState(p.cancelReason ?? '');
@@ -59,8 +77,15 @@ export default function LeadStatusForm(p: Props) {
         Reden annulatie
         <select name="cancel_reason" value={reason} required className="bb-select-sm inline-block pr-6" onChange={event => setReason(event.target.value)}>
           <option value="">-- Kies reden --</option>
-          {['Fake order', 'Technische problemen met toestel', 'Klant heeft zich bedacht', 'Klant niet akkoord met nieuwe prijs', 'Klant vindt dat het te lang duurt', 'Test Order'].map(value => <option key={value} value={value}>{value}</option>)}
+          {CANCEL_REASONS.map(value => <option key={value} value={value}>{value}</option>)}
+          {reason && !CANCEL_REASONS.includes(reason) && reason !== OTHER && <option value={reason}>{reason}</option>}
+          <option value={OTHER}>{OTHER}</option>
         </select>
+        <span className="text-[11px] text-gray-500">Alleen intern, niet in de mail aan de klant.</span>
+      </label>}
+      {status === 'cancelled' && reason === OTHER && <label className="flex flex-col gap-1 text-xs text-gray-600">
+        Welke reden?
+        <input name="cancel_reason_other" required minLength={3} maxLength={200} className="bb-input-sm" />
       </label>}
     </form>
   );

@@ -1,5 +1,6 @@
 // Collection report: category and model pages without SEO texts or text, internal pages visible to Google.
 import Link from 'next/link';
+import { userName } from "@/lib/userName";
 import { requirePageAccess } from '@/lib/security/access';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { shopifyConfig } from '@/lib/shopify/client';
@@ -68,7 +69,7 @@ export default async function CollectionsPage({ searchParams }: { searchParams: 
           <section className="rounded-2xl border bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <h2 className="text-lg font-semibold">Rapport van {fmt(report.created_at)} · {report.checked} collecties nagekeken · {all.length} met minstens één probleem</h2>
-              <span className="text-xs text-slate-500">door {report.created_by}</span>
+              <span className="text-xs text-slate-500">door {userName(report.created_by)}</span>
             </div>
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-5">
               {(Object.keys(COLLECTION_ISSUE_LABELS) as CollectionIssueCode[]).map(code => (
@@ -142,7 +143,7 @@ export default async function CollectionsPage({ searchParams }: { searchParams: 
               <table className="mt-2 min-w-full text-left text-sm">
                 <tbody className="divide-y">
                   {(fixLog ?? []).map(l => (
-                    <tr key={l.id}><td className="py-1.5 pr-4">{fmt(l.created_at)}</td><td className="pr-4">{l.title}</td><td className="pr-4">{LOG_LABEL[l.kind] ?? l.kind}</td><td className={`pr-4 ${l.result === 'ok' ? 'text-green-700' : l.result === 'failed' ? 'text-red-700' : 'text-amber-700'}`}>{{ ok: 'gelukt', skipped: 'overgeslagen', failed: 'mislukt' }[l.result as string] ?? l.result}</td><td className="text-slate-600">{l.detail} · {l.actor}</td>
+                    <tr key={l.id}><td className="py-1.5 pr-4">{fmt(l.created_at)}</td><td className="pr-4">{l.title}</td><td className="pr-4">{LOG_LABEL[l.kind] ?? l.kind}</td><td className={`pr-4 ${l.result === 'ok' ? 'text-green-700' : l.result === 'failed' ? 'text-red-700' : 'text-amber-700'}`}>{{ ok: 'gelukt', skipped: 'overgeslagen', failed: 'mislukt' }[l.result as string] ?? l.result}</td><td className="text-slate-600">{l.detail} · {userName(l.actor)}</td>
                       <td className="pl-3">{l.kind !== 'revert' && l.result === 'ok' && (reverted.has(l.id) ? <span className="text-xs text-slate-400">teruggedraaid</span> : (
                         <form action={revertCollectionFixAction}><input type="hidden" name="report" value={report.id} /><input type="hidden" name="fix" value={l.id} /><button className="rounded border px-2 py-0.5 text-xs hover:bg-slate-50">Terugdraaien</button></form>
                       ))}</td></tr>

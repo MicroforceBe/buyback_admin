@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { userName } from "@/lib/userName";
 import { notFound } from 'next/navigation';
 import { requirePageAccess } from '@/lib/security/access';
 import { hasPermission } from '@/lib/adminPermissions';
@@ -138,7 +139,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                   <li key={e.id}>
                     {customerEventLabels[e.event] ?? e.event}
                     {e.event === 'updated' && e.changed_fields.length > 0 && <>: {Array.from(new Set(e.changed_fields.map(f => customerFieldLabels[f] ?? f))).join(', ')}</>}
-                    <small>{e.actor} · <LocalDate value={new Date(e.created_at)} withTime timeZone="Europe/Brussels" /></small>
+                    <small>{userName(e.actor)} · <LocalDate value={new Date(e.created_at)} withTime timeZone="Europe/Brussels" /></small>
                   </li>
                 ))}
               </ol>

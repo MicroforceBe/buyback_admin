@@ -1,5 +1,6 @@
 // Shopify sync (replaces Matrixify): status, mode, safety brake, recent runs and their changes.
 import Link from 'next/link';
+import { userName } from "@/lib/userName";
 import { requirePageAccess } from '@/lib/security/access';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { shopifyConfig } from '@/lib/shopify/client';
@@ -126,7 +127,7 @@ export default async function ShopifySyncPage({ searchParams }: { searchParams: 
               <button className="rounded-lg bg-slate-900 px-4 py-2 font-semibold text-white">Opslaan</button>
             </form>
           ) : <p className="mt-4 text-sm text-slate-600">Alleen beheerders wijzigen de modus. Noodrem: {settings?.max_changes} wijzigingen. Nieuwe artikelen als concept: {settings?.create_drafts ? 'aan' : 'uit'}.</p>}
-          <p className="mt-4 text-xs text-slate-500">Laatst gewijzigd {fmt(settings?.updated_at ?? null)} door {settings?.updated_by}.</p>
+          <p className="mt-4 text-xs text-slate-500">Laatst gewijzigd {fmt(settings?.updated_at ?? null)} door {userName(settings?.updated_by)}.</p>
         </section>
 
         <section className="rounded-2xl border bg-white p-6 shadow-sm">
@@ -331,7 +332,7 @@ export default async function ShopifySyncPage({ searchParams }: { searchParams: 
                     <td className="pr-4">{{ archive: 'archiveren', restore: 'terugzetten', delete: 'verwijderen' }[r.action as string] ?? r.action}</td>
                     <td className="pr-4">{r.title}</td>
                     <td className={`pr-4 ${r.result === 'ok' ? 'text-green-700' : r.result === 'failed' ? 'text-red-700' : 'text-amber-700'}`}>{{ ok: 'gelukt', refused: 'overgeslagen', failed: 'mislukt' }[r.result as string] ?? r.result}</td>
-                    <td className="pr-4">{r.actor}</td>
+                    <td className="pr-4">{userName(r.actor)}</td>
                     <td className="text-slate-600">{[r.detail, r.redirect].filter(Boolean).join(' · ') || '—'}</td>
                   </tr>
                 ))}
