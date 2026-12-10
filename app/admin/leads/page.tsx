@@ -200,7 +200,7 @@ type StageKey = "new" | "waiting" | "arrived" | "approved" | "done" | "failed" |
 const STAGES: { key: StageKey; label: string; hint: string; statuses: Status[] }[] = [
   { key: "new", label: "Nieuw", hint: "Klantnummer en label of afspraak", statuses: ["new"] },
   { key: "waiting", label: "Wacht op toestel", hint: "Label verstuurd of klant komt langs", statuses: ["label_created", "reminder_1_dropoff", "reminder_2_dropoff", "reminder_3_dropoff", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship"] },
-  { key: "arrived", label: "Binnen", hint: "Toestel controleren", statuses: ["received_store", "shipment_received"] },
+  { key: "arrived", label: "Ontvangen", hint: "Toestel controleren", statuses: ["received_store", "shipment_received"] },
   { key: "approved", label: "Goedgekeurd", hint: "Uitbetalen en afwerken", statuses: ["check_passed"] },
 ];
 // Afgewerkt (= uitbetaald) staat niet meer in de lijst of de pijplijn (Olivier 9/12), alleen via het statusfilter.
@@ -891,7 +891,7 @@ export default async function LeadsPage({
   // Pijplijn: aantallen per fase, te laat en openstaande waarde (alle leads, los van de filters hierboven).
   const { data: pipeRows } = await supabaseAdmin
     .from("buyback_leads")
-    .select("status,created_at,final_price_cents,final_price_with_voucher_cents,wants_voucher")
+    .select("status,created_at,final_price_cents,final_price_with_voucher_cents,wants_voucher,delivery_method,shop_location")
     .limit(10000);
   // Modellen waarvoor bewijs van eigendom voorgesteld wordt (instelling per model in de catalogus).
   const { data: proofModels } = await supabaseAdmin.from("buyback_catalog").select("model").eq("proof_mode", "suggest");
@@ -921,10 +921,20 @@ export default async function LeadsPage({
   }
 
   const stageCount: Record<string, number> = {};
-  let lateCount = 0, openCount = 0;
+  let lateCount = 0, openCount = 0, waitShip = 0;
+  const waitShops = new Map<string, number>();
   for (const row of (pipeRows ?? []) as unknown as Lead[]) {
     const k = stageOf(row.status);
     stageCount[k] = (stageCount[k] ?? 0) + 1;
+    if (k === "waiting") {
+      // Olivier 10/12: "Wacht op toestel" opgesplitst in verzenden en binnenbrengen per winkel.
+      const m = (row as any).delivery_method;
+      if (m === "ship") waitShip++;
+      else {
+        const w = String((row as any).shop_location ?? "").replace(/^Microforce\s+/i, "").trim() || "Winkel onbekend";
+        waitShops.set(w, (waitShops.get(w) ?? 0) + 1);
+      }
+    }
     if (!["done", "cancelled"].includes(k)) {
       openCount++;
       if (isStatusOverdue(row.status, row.created_at)) lateCount++;
@@ -989,10 +999,18 @@ export default async function LeadsPage({
         <ol className={styles.track}>
           {STAGES.map((st) => (
             <li key={st.key} data-stage={st.key}>
-              <Link href={pipeHref({ stage: st.key })} className={styles.stage} aria-current={stageDef?.key === st.key ? "page" : undefined} title={st.hint}>
+              <Link href={pipeHref(st.key === "waiting" ? { stage: st.key, method: null, shop: null } : { stage: st.key })} className={styles.stage} aria-current={stageDef?.key === st.key && !(st.key === "waiting" && (method || shop)) ? "page" : undefined} title={st.hint}>
                 <span className={styles.stageNum}>{stageCount[st.key] ?? 0}</span>
                 <span className={styles.stageLabel}>{st.label}</span>
               </Link>
+              {st.key === "waiting" && (stageCount.waiting ?? 0) > 0 && (
+                <div className={styles.split}>
+                  <Link href={pipeHref({ stage: "waiting", method: "ship", shop: null })} aria-current={stageDef?.key === "waiting" && method === "ship" ? "page" : undefined}>Verzenden <strong>{waitShip}</strong></Link>
+                  {[...waitShops.entries()].sort((a, b) => a[0].localeCompare(b[0], "nl")).map(([w, n]) => (
+                    <Link key={w} href={pipeHref({ stage: "waiting", method: "dropoff", shop: w === "Winkel onbekend" ? null : w })} aria-current={stageDef?.key === "waiting" && method === "dropoff" && (shop || "Winkel onbekend").toLowerCase() === w.toLowerCase() ? "page" : undefined} title={`Binnenbrengen in ${w}`}>{w} <strong>{n}</strong></Link>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ol>
