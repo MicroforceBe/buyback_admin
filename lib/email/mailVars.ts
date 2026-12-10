@@ -61,17 +61,24 @@ export function sellUrl(lang: MailLang): string {
 }
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+// Volledige dagnamen (Olivier 10/12: "Ma–vr" lezen sommigen als "alleen maandag en vrijdag").
 const DAY_NAMES: Record<MailLang, string[]> = {
-  nl: ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"],
-  fr: ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"],
-  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  nl: ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"],
+  fr: ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
+  en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
 };
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+function dayRange(from: number, to: number, lang: MailLang): string {
+  const n = DAY_NAMES[lang];
+  if (from === to) return cap(n[from]);
+  if (to === from + 1) return cap(lang === "fr" ? `${n[from]} et ${n[to]}` : lang === "en" ? `${n[from]} and ${n[to]}` : `${n[from]} en ${n[to]}`);
+  return lang === "fr" ? `Du ${n[from]} au ${n[to]}` : lang === "en" ? `${n[from]} to ${n[to]}` : `${cap(n[from])} tot en met ${n[to]}`;
+}
 const CLOSED: Record<MailLang, string> = { nl: "gesloten", fr: "fermé", en: "closed" };
 
-/** Openingsuren gegroepeerd: "Ma–vr 10:00–18:30 · Za 10:00–17:00 · Zo gesloten". */
+/** Openingsuren gegroepeerd: "Maandag tot en met vrijdag 10:00–18:30 · Zaterdag 10:00–17:00 · Zondag gesloten". */
 export function formatHours(hours: Record<string, string> | null | undefined, lang: MailLang): string {
   if (!hours || typeof hours !== "object") return "";
-  const names = DAY_NAMES[lang];
   const groups: Array<{ from: number; to: number; value: string }> = [];
   DAYS.forEach((d, i) => {
     const value = String(hours[d] ?? "").trim().replace("-", "–");
@@ -81,7 +88,7 @@ export function formatHours(hours: Record<string, string> | null | undefined, la
   });
   return groups
     .map((g) => {
-      const label = g.from === g.to ? names[g.from] : `${names[g.from]}–${names[g.to].toLowerCase()}`;
+      const label = dayRange(g.from, g.to, lang);
       return `${label} ${g.value || CLOSED[lang]}`;
     })
     .join(" · ");
