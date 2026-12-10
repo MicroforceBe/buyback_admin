@@ -15,6 +15,7 @@ import styles from "./leads.module.css";
 import {getLeadLabelReadiness} from "./labelData";
 import LeadStatusForm from "./LeadStatusForm";
 import BookkeepingBlock from "./BookkeepingBlock";
+import SkuAvailable from "./SkuAvailable";
 import { leadValidationMessage } from "@/lib/leadDeviceValidation";
 import { getCurrentAdminUser } from "@/lib/getCurrentAdminUser";
 import { hasPermission } from "@/lib/adminPermissions";
@@ -898,6 +899,29 @@ export default async function LeadsPage({
   // Modellen waarvoor bewijs van eigendom voorgesteld wordt (instelling per model in de catalogus).
   const { data: proofModels } = await supabaseAdmin.from("buyback_catalog").select("model").eq("proof_mode", "suggest");
   const proofSuggested = new Set((proofModels ?? []).map((m: any) => String(m.model).trim().toLowerCase()));
+  // Olivier 10/12: staat er nog een omschrijving in het SKU-veld en bestaat er nu een ERP-artikel met die omschrijving,
+  // dan tonen we "SKU ✓" met de SKU die je kan overnemen. SKU's die al bij een andere lead staan, tellen niet mee.
+  const skuAvailable = new Map<string, string[]>();
+  {
+    const isSku = (v: string) => /^\d{12}$/.test(v);
+    const textLeads = ((data ?? []) as any[]).filter((l) => typeof l.sku === "string" && l.sku.trim() && !isSku(l.sku.trim()) && l.status !== "cancelled");
+    if (textLeads.length) {
+      const { data: arts } = await supabaseAdmin.from("erp_articles").select("sku,title").eq("refurbished_product", true).eq("vat_margin", true).eq("missing_from_erp", false).limit(5000);
+      const norm = (v: string) => v.trim().replace(/\s+/g, " ").toLowerCase();
+      const byTitle = new Map<string, string[]>();
+      for (const a of arts ?? []) if (a.title && a.sku) { const k = norm(a.title); byTitle.set(k, [...(byTitle.get(k) ?? []), a.sku]); }
+      const candidates = [...new Set(textLeads.flatMap((l) => byTitle.get(norm(l.sku)) ?? []))];
+      const taken = new Set<string>();
+      if (candidates.length) {
+        const { data: used } = await supabaseAdmin.from("buyback_leads").select("sku").in("sku", candidates);
+        for (const u of used ?? []) if (u.sku) taken.add(u.sku);
+      }
+      for (const l of textLeads) {
+        const free = (byTitle.get(norm(l.sku)) ?? []).filter((x) => !taken.has(x));
+        if (free.length) skuAvailable.set(l.id, free);
+      }
+    }
+  }
 
   const stageCount: Record<string, number> = {};
   let lateCount = 0, openCount = 0;
@@ -1154,6 +1178,7 @@ export default async function LeadsPage({
                   {via && <span className={styles.tag} data-kind="via" title="Herkomst van deze lead">via {via}</span>}
                   {proof && <span className={styles.tag} data-kind={`proof-${proof}`}>{PROOF_LABEL[proof]}</span>}
                   {proofAdvised && <span className={styles.tag} data-kind="proof-advised">Bewijs aanbevolen</span>}
+                  {skuAvailable.has(lead.id) && <span className={styles.tag} data-kind="sku-ok" title={`SKU nu beschikbaar in het ERP: ${skuAvailable.get(lead.id)!.join(", ")}`}>SKU ✓</span>}
                 </span>
                 <span className={styles.sAmount}>{euro(shownCents)}</span>
                 <span className={styles.sStatus}>
@@ -1186,6 +1211,7 @@ export default async function LeadsPage({
 
                 <section className={styles.pBlock} aria-label="Toestel">
                   <h3>Toestel</h3>
+                  {skuAvailable.has(lead.id) && <SkuAvailable skus={skuAvailable.get(lead.id)!} />}
                   <DeviceCell
                     expanded
                     id={lead.id}
