@@ -1,1330 +1,827 @@
-// app/admin/leads/analytics/AnalyticsClient.tsx
 "use client";
 
-import { useMemo, useState } from "react";
-import type { ReactNode } from "react";
+// Leads-analyse (Olivier 10/12). Alles wordt in de browser berekend uit de rijen van de server,
+// zodat filters, vergelijking en weergave meteen reageren. De keuzes staan ook in de link.
+import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-  AreaChart,
-  Area,
-  FunnelChart,
-  Funnel,
-  LabelList,
-  Legend,
-} from "recharts";
-import {
-  TrendingUp,
-  Euro,
-  XCircle,
-  CheckCircle2,
-  Activity,
-  Download,
-  RefreshCw,
-  Sparkles,
-  Truck,
-} from "lucide-react";
-import type { AnalyticsLead } from "./page";
+import { Instrument_Sans } from "next/font/google";
+import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Row } from "./page";
+import s from "./analytics.module.css";
 
-type Props = {
-  leads: AnalyticsLead[];
-  previousLeads: AnalyticsLead[];
-  from: string;
-  to: string;
-  preset: string;
-  previousFrom: string;
-  previousTo: string;
+const uiFont = Instrument_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap" });
+
+/* ---------- kleuren (gevalideerd met de dataviz-validator: adjacent CVD ΔE ≥ 26, zie commit) ---------- */
+const C = {
+  current: "#0a6fae",
+  compare: "#9aa8b5",
+  done: "#008a17",
+  open: "#257de0",
+  failed: "#f47230",
+  cancelled: "#6a4ce2",
+};
+const HEAT = ["#eef4fa", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
+
+/* ---------- datums in Brussel ---------- */
+const TZ = "Europe/Brussels";
+const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+const partsFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, weekday: "short", hour: "2-digit", hourCycle: "h23" });
+const dayKey = (iso: string) => dayFmt.format(new Date(iso));
+const todayKey = () => dayFmt.format(new Date());
+const addDays = (key: string, n: number) => {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const addYears = (key: string, n: number) => {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCFullYear(d.getUTCFullYear() + n);
+  return d.toISOString().slice(0, 10);
+};
+const daysBetween = (a: string, b: string) => Math.round((new Date(`${b}T12:00:00Z`).getTime() - new Date(`${a}T12:00:00Z`).getTime()) / 86400000);
+const hoursBetween = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / 3600000;
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAY_NL = ["Ma", "Di", "Wo", "Do", "Vr", "Za", "Zo"];
+const MONTHS_NL = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const fmtDay = (key: string) => {
+  const [y, m, d] = key.split("-");
+  return `${Number(d)} ${MONTHS_NL[Number(m) - 1]} ${y}`;
 };
 
-type DrilldownType =
-  | "channel"
-  | "province"
-  | "country"
-  | "category"
-  | "model"
-  | "status"
-  | null;
-
-const COLORS = [
-  "#2563eb",
-  "#7c3aed",
-  "#059669",
-  "#ea580c",
-  "#dc2626",
-  "#0891b2",
-  "#db2777",
-  "#475569",
-];
-
-function euro(cents: number) {
-  return `€${(cents / 100).toLocaleString("nl-BE", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+type Gran = "day" | "week" | "month";
+function bucketOf(key: string, g: Gran) {
+  if (g === "day") return key;
+  if (g === "month") return key.slice(0, 7);
+  const d = new Date(`${key}T12:00:00Z`);
+  const wd = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - wd);
+  return d.toISOString().slice(0, 10);
 }
-
-function monthKey(date: string | null, includeYear = true) {
-  if (!date) return "Onbekend";
-  const d = new Date(date);
-  if (!Number.isFinite(d.getTime())) return "Onbekend";
-
-  return d.toLocaleDateString("nl-BE", {
-    month: "short",
-    ...(includeYear ? { year: "numeric" } : {}),
-  });
-}
-
-function leadValueCents(lead: AnalyticsLead) {
-  if (
-    lead.wants_voucher &&
-    typeof lead.final_price_with_voucher_cents === "number"
-  ) {
-    return lead.final_price_with_voucher_cents;
+function bucketList(from: string, to: string, g: Gran) {
+  const out: string[] = [];
+  let k = from;
+  while (k <= to) {
+    const b = bucketOf(k, g);
+    if (out[out.length - 1] !== b) out.push(b);
+    k = addDays(k, 1);
   }
-
-  return typeof lead.final_price_cents === "number"
-    ? lead.final_price_cents
-    : 0;
+  return out;
 }
-
-function modelLabel(lead: AnalyticsLead) {
-  return [
-    lead.model || "Onbekend",
-    lead.capacity_gb ? `${lead.capacity_gb}GB` : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function categoryLabel(model: string | null) {
-  const m = (model || "").toLowerCase();
-
-  if (m.includes("iphone")) return "iPhone";
-  if (m.includes("ipad")) return "iPad";
-  if (m.includes("macbook")) return "MacBook";
-  if (m.includes("imac")) return "iMac";
-  if (m.includes("watch")) return "Apple Watch";
-  if (m.includes("airpods")) return "AirPods";
-  if (m.includes("samsung")) return "Samsung";
-  if (m.includes("playstation")) return "PlayStation";
-  if (m.includes("switch")) return "Nintendo Switch";
-
-  return "Andere";
-}
-
-function channelLabel(lead: AnalyticsLead) {
-  if (lead.delivery_method === "ship") return "Verzending";
-  if (lead.delivery_method === "dropoff") {
-    return lead.shop_location || "Onbekend winkel";
+function bucketLabel(b: string, g: Gran) {
+  if (g === "month") {
+    const [y, m] = b.split("-");
+    return `${MONTHS_NL[Number(m) - 1]} ${y.slice(2)}`;
   }
-
-  return lead.shop_location || "Onbekend";
+  const [, m, d] = b.split("-");
+  return `${Number(d)} ${MONTHS_NL[Number(m) - 1]}`;
 }
 
-function countryLabel(lead: AnalyticsLead) {
-  return lead.country?.trim() || "Onbekend";
+/* ---------- getallen ---------- */
+const nf = new Intl.NumberFormat("nl-BE");
+const euro = (cents: number) => `€ ${nf.format(Math.round(cents / 100))}`;
+const pct = (v: number | null) => (v == null || !Number.isFinite(v) ? "–" : `${(v * 100).toFixed(v >= 0.1 || v === 0 ? 0 : 1).replace(".", ",")} %`);
+const days = (v: number | null) => (v == null ? "–" : v < 1 ? `${Math.round(v * 24)} u` : `${v.toFixed(1).replace(".", ",")} d`);
+function median(xs: number[]) {
+  if (!xs.length) return null;
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+function quantile(xs: number[], q: number) {
+  if (!xs.length) return null;
+  const a = [...xs].sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.floor(q * (a.length - 1) + 0.5))];
 }
 
-function provinceLabel(lead: AnalyticsLead) {
-  const country = (lead.country || "").trim().toLowerCase();
+/* ---------- uitkomst van een lead ---------- */
+const FAILED = new Set(["check_failed_technical", "check_failed_grading", "check_failed_ownership"]);
+const WAITING = new Set(["new", "label_created", "reminder_1_dropoff", "reminder_2_dropoff", "reminder_3_dropoff", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship"]);
+type Outcome = "done" | "open" | "failed" | "cancelled";
+const outcome = (r: Row): Outcome => (r.status === "done" ? "done" : r.status === "cancelled" ? "cancelled" : FAILED.has(r.status) ? "failed" : "open");
+const OUTCOME_LABEL: Record<Outcome, string> = { done: "Afgewerkt", open: "Lopend", failed: "Afgekeurd", cancelled: "Geannuleerd" };
+const reached = {
+  received: (r: Row) => !!r.receivedAt || ["received_store", "shipment_received", "check_passed", "done", ...FAILED].includes(r.status),
+  approved: (r: Row) => !!r.approvedAt || r.status === "check_passed" || r.status === "done",
+};
 
-  if (country && !["be", "belgië", "belgie", "belgium"].includes(country)) {
-    return "Buitenland";
+type Metrics = {
+  n: number; received: number; approved: number; done: number; cancelled: number; failed: number; open: number;
+  value: number; avg: number | null; conv: number | null; recRate: number | null; cancelRate: number | null;
+  tReceive: number | null; tFinish: number | null;
+};
+function metrics(rows: Row[]): Metrics {
+  let received = 0, approved = 0, done = 0, cancelled = 0, failed = 0, value = 0;
+  const tr: number[] = [], tf: number[] = [];
+  for (const r of rows) {
+    if (reached.received(r)) received++;
+    if (reached.approved(r)) approved++;
+    const o = outcome(r);
+    if (o === "done") { done++; value += r.value; }
+    if (o === "cancelled") cancelled++;
+    if (o === "failed") failed++;
+    if (r.receivedAt) tr.push(hoursBetween(r.created, r.receivedAt) / 24);
+    if (r.receivedAt && r.doneAt) tf.push(hoursBetween(r.receivedAt, r.doneAt) / 24);
   }
-
-  const postal = String(lead.postal_code || "").trim();
-
-  if (!postal) return "Onbekend";
-  if (!/^\d{4}$/.test(postal)) return "Onbekend";
-
-  const n = Number(postal);
-
-  if (n >= 1000 && n <= 1299) return "Brussel";
-  if (n >= 1300 && n <= 1499) return "Waals-Brabant";
-  if (n >= 1500 && n <= 1999) return "Vlaams-Brabant";
-  if (n >= 2000 && n <= 2999) return "Antwerpen";
-  if (n >= 3000 && n <= 3499) return "Vlaams-Brabant";
-  if (n >= 3500 && n <= 3999) return "Limburg";
-  if (n >= 4000 && n <= 4999) return "Luik";
-  if (n >= 5000 && n <= 5999) return "Namen";
-  if (n >= 6000 && n <= 6599) return "Henegouwen";
-  if (n >= 6600 && n <= 6999) return "Luxemburg";
-  if (n >= 7000 && n <= 7999) return "Henegouwen";
-  if (n >= 8000 && n <= 8999) return "West-Vlaanderen";
-  if (n >= 9000 && n <= 9999) return "Oost-Vlaanderen";
-
-  return "Onbekend";
-}
-
-function inc(map: Map<string, number>, key: string, amount = 1) {
-  const k = key?.trim() || "Onbekend";
-  map.set(k, (map.get(k) || 0) + amount);
-}
-
-function toRows(map: Map<string, number>, keyName = "name") {
-  return Array.from(map.entries())
-    .map(([key, value]) => ({
-      [keyName]: key,
-      value,
-    }))
-    .sort((a, b) => Number(b.value) - Number(a.value));
-}
-
-function pctDiff(current: number, previous: number) {
-  if (!previous && !current) return "0%";
-  if (!previous) return "+100%";
-
-  const diff = ((current - previous) / previous) * 100;
-  const rounded = Math.round(diff);
-
-  return `${rounded >= 0 ? "+" : ""}${rounded}%`;
-}
-
-function cancelRate(cancelled: number, done: number) {
-  const total = cancelled + done;
-  if (!total) return 0;
-  return Math.round((cancelled / total) * 100);
-}
-
-function exportCsv(rows: AnalyticsLead[]) {
-  const exportRows = rows.map((r) => ({
-    order_code: r.order_code || "",
-    created_at: r.created_at || "",
-    status: r.status || "",
-    model: r.model || "",
-    capacity_gb: r.capacity_gb || "",
-    sku: r.sku || "",
-    imei_sn: r.imei_sn || "",
-    delivery_method: r.delivery_method || "",
-    channel: channelLabel(r),
-    shop_location: r.shop_location || "",
-    city: r.city || "",
-    postal_code: r.postal_code || "",
-    province: provinceLabel(r),
-    country: r.country || "",
-    customer: `${r.first_name || ""} ${r.last_name || ""}`.trim(),
-    email: r.email || "",
-    value_eur: (leadValueCents(r) / 100).toFixed(2),
-    cancel_reason: r.cancel_reason || "",
-  }));
-
-  const headers = Object.keys(exportRows[0] || {});
-
-  const csv = [
-    headers.join(","),
-    ...exportRows.map((row) =>
-      headers
-        .map((h) => `"${String((row as any)[h] ?? "").replace(/"/g, '""')}"`)
-        .join(",")
-    ),
-  ].join("\n");
-
-  const blob = new Blob([csv], {
-    type: "text/csv;charset=utf-8;",
-  });
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-
-  a.href = url;
-  a.download = "leads-analytics.csv";
-  a.click();
-
-  URL.revokeObjectURL(url);
-}
-
-function buildBasicStats(rows: AnalyticsLead[]) {
-  const doneLeads = rows.filter((l) => l.status === "done");
-  const cancelledLeads = rows.filter((l) => l.status === "cancelled");
-
-  const totalValue = doneLeads.reduce(
-    (sum, lead) => sum + leadValueCents(lead),
-    0
-  );
-
+  const n = rows.length;
   return {
-    done: doneLeads.length,
-    cancelled: cancelledLeads.length,
-    total: rows.length,
-    totalValue,
-    avgValue:
-      doneLeads.length > 0 ? Math.round(totalValue / doneLeads.length) : 0,
+    n, received, approved, done, cancelled, failed, open: n - done - cancelled - failed, value,
+    avg: done ? value / done : null, conv: n ? done / n : null, recRate: n ? received / n : null, cancelRate: n ? cancelled / n : null,
+    tReceive: median(tr), tFinish: median(tf),
   };
 }
 
-export default function AnalyticsClient({
-  leads,
-  previousLeads,
-  from,
-  to,
-  preset,
-  previousFrom,
-  previousTo,
-}: Props) {
-  const [selectedPreset, setSelectedPreset] = useState(preset);
+/* ---------- dimensies ---------- */
+type Dim = "cat" | "model" | "cap" | "channel" | "method" | "region" | "payout" | "lang";
+const DIMS: { key: Dim; label: string }[] = [
+  { key: "cat", label: "Categorie" },
+  { key: "model", label: "Model" },
+  { key: "cap", label: "Opslag" },
+  { key: "channel", label: "Herkomst" },
+  { key: "method", label: "Levering" },
+  { key: "region", label: "Regio" },
+  { key: "payout", label: "Uitbetaling" },
+  { key: "lang", label: "Taal" },
+];
+function dimValue(r: Row, d: Dim, ch: Record<string, string>): string {
+  switch (d) {
+    case "cat": return r.cat;
+    case "model": return r.model;
+    case "cap": return r.cap == null ? "Onbekend" : r.cap >= 1000 ? `${Math.round(r.cap / 1024)} TB` : `${r.cap} GB`;
+    case "channel": return ch[r.channel] ?? r.channel;
+    case "method": return r.method === "ship" ? "Verzenden" : r.shop ?? "Binnenbrengen";
+    case "region": return r.region;
+    case "payout": return r.voucher ? "Tegoedbon" : "Overschrijving";
+    case "lang": return r.lang.toUpperCase();
+  }
+}
 
-  const [channelFilter, setChannelFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [provinceFilter, setProvinceFilter] = useState("all");
-  const [countryFilter, setCountryFilter] = useState("all");
+/* ---------- periode ---------- */
+type Preset = "30d" | "90d" | "ytd" | "12m" | "all" | "custom";
+const PRESETS: { key: Preset; label: string }[] = [
+  { key: "30d", label: "30 dagen" },
+  { key: "90d", label: "90 dagen" },
+  { key: "ytd", label: "Dit jaar" },
+  { key: "12m", label: "12 maanden" },
+  { key: "all", label: "Alles" },
+  { key: "custom", label: "Aangepast" },
+];
+type Compare = "prev" | "year" | "none";
 
-  const [drilldown, setDrilldown] = useState<{
-    type: DrilldownType;
-    value: string | null;
-  }>({
-    type: null,
-    value: null,
-  });
+type Filters = { cat: string; channel: string; method: string; payout: string; lang: string };
+const NO_FILTERS: Filters = { cat: "", channel: "", method: "", payout: "", lang: "" };
 
-  const filteredLeads = useMemo(() => {
-    return leads.filter((lead) => {
-      const channel = channelLabel(lead);
-      const category = categoryLabel(lead.model);
-      const status = lead.status || "Onbekend";
-      const province = provinceLabel(lead);
-      const country = countryLabel(lead);
-      const model = modelLabel(lead);
+export default function AnalyticsClient({ rows, channelLabels, loadError, generatedAt }: { rows: Row[]; channelLabels: Record<string, string>; loadError: boolean; generatedAt: string }) {
+  const firstKey = rows.length ? dayKey(rows[0].created) : todayKey();
+  const [preset, setPreset] = useState<Preset>("90d");
+  const [customFrom, setCustomFrom] = useState(addDays(todayKey(), -29));
+  const [customTo, setCustomTo] = useState(todayKey());
+  const [compare, setCompare] = useState<Compare>("prev");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [trendMetric, setTrendMetric] = useState<"n" | "done" | "value">("n");
+  const [dim, setDim] = useState<Dim>("cat");
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "n", dir: -1 });
+  const [showAll, setShowAll] = useState(false);
+  const [showTrendTable, setShowTrendTable] = useState(false);
 
-      if (channelFilter !== "all" && channel !== channelFilter) return false;
-      if (categoryFilter !== "all" && category !== categoryFilter) return false;
-      if (statusFilter !== "all" && status !== statusFilter) return false;
-      if (provinceFilter !== "all" && province !== provinceFilter) return false;
-      if (countryFilter !== "all" && country !== countryFilter) return false;
+  // Keuzes uit de link lezen (één keer) en daarna bijhouden, zodat je een weergave kan delen.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const p = q.get("p") as Preset | null;
+    if (p && PRESETS.some((x) => x.key === p)) setPreset(p);
+    if (q.get("from")) setCustomFrom(q.get("from")!);
+    if (q.get("to")) setCustomTo(q.get("to")!);
+    const c = q.get("vs") as Compare | null;
+    if (c && ["prev", "year", "none"].includes(c)) setCompare(c);
+    const d = q.get("dim") as Dim | null;
+    if (d && DIMS.some((x) => x.key === d)) setDim(d);
+    setFilters({ cat: q.get("cat") ?? "", channel: q.get("ch") ?? "", method: q.get("lev") ?? "", payout: q.get("pay") ?? "", lang: q.get("taal") ?? "" });
+  }, []);
+  useEffect(() => {
+    const q = new URLSearchParams();
+    if (preset !== "90d") q.set("p", preset);
+    if (preset === "custom") { q.set("from", customFrom); q.set("to", customTo); }
+    if (compare !== "prev") q.set("vs", compare);
+    if (dim !== "cat") q.set("dim", dim);
+    if (filters.cat) q.set("cat", filters.cat);
+    if (filters.channel) q.set("ch", filters.channel);
+    if (filters.method) q.set("lev", filters.method);
+    if (filters.payout) q.set("pay", filters.payout);
+    if (filters.lang) q.set("taal", filters.lang);
+    const qs = q.toString();
+    window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+  }, [preset, customFrom, customTo, compare, dim, filters]);
 
-      if (drilldown.type === "channel" && channel !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "category" && category !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "status" && status !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "province" && province !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "country" && country !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "model" && model !== drilldown.value) {
-        return false;
-      }
+  const range = useMemo(() => {
+    const t = todayKey();
+    let from = addDays(t, -89), to = t;
+    if (preset === "30d") from = addDays(t, -29);
+    else if (preset === "ytd") from = `${t.slice(0, 4)}-01-01`;
+    else if (preset === "12m") from = addDays(addYears(t, -1), 1);
+    else if (preset === "all") from = firstKey;
+    else if (preset === "custom") { from = customFrom <= customTo ? customFrom : customTo; to = customFrom <= customTo ? customTo : customFrom; }
+    const len = daysBetween(from, to) + 1;
+    const cmp = compare === "none" ? null : compare === "year" ? { from: addYears(from, -1), to: addYears(to, -1) } : { from: addDays(from, -len), to: addDays(from, -1) };
+    const gran: Gran = len <= 45 ? "day" : len <= 200 ? "week" : "month";
+    return { from, to, len, cmp, gran };
+  }, [preset, customFrom, customTo, compare, firstKey]);
 
-      return true;
-    });
-  }, [
-    leads,
-    channelFilter,
-    categoryFilter,
-    statusFilter,
-    provinceFilter,
-    countryFilter,
-    drilldown,
-  ]);
-
-  const previousFilteredLeads = useMemo(() => {
-    return previousLeads.filter((lead) => {
-      const channel = channelLabel(lead);
-      const category = categoryLabel(lead.model);
-      const status = lead.status || "Onbekend";
-      const province = provinceLabel(lead);
-      const country = countryLabel(lead);
-      const model = modelLabel(lead);
-
-      if (channelFilter !== "all" && channel !== channelFilter) return false;
-      if (categoryFilter !== "all" && category !== categoryFilter) return false;
-      if (statusFilter !== "all" && status !== statusFilter) return false;
-      if (provinceFilter !== "all" && province !== provinceFilter) return false;
-      if (countryFilter !== "all" && country !== countryFilter) return false;
-
-      if (drilldown.type === "channel" && channel !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "category" && category !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "status" && status !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "province" && province !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "country" && country !== drilldown.value) {
-        return false;
-      }
-      if (drilldown.type === "model" && model !== drilldown.value) {
-        return false;
-      }
-
-      return true;
-    });
-  }, [
-    previousLeads,
-    channelFilter,
-    categoryFilter,
-    statusFilter,
-    provinceFilter,
-    countryFilter,
-    drilldown,
-  ]);
-
-  const previousStats = useMemo(
-    () => buildBasicStats(previousFilteredLeads),
-    [previousFilteredLeads]
-  );
-
-  const stats = useMemo(() => {
-    const doneLeads = filteredLeads.filter((l) => l.status === "done");
-    const cancelledLeads = filteredLeads.filter((l) => l.status === "cancelled");
-
-    let totalValue = 0;
-
-    const monthlyCount = new Map<string, number>();
-    const monthlyValue = new Map<string, number>();
-    const previousMonthlyCount = new Map<string, number>();
-    const previousMonthlyValue = new Map<string, number>();
-
-    const modelCount = new Map<string, number>();
-    const modelValue = new Map<string, number>();
-
-    const channelCount = new Map<string, number>();
-    const channelValue = new Map<string, number>();
-    const channelDone = new Map<string, number>();
-    const channelCancelled = new Map<string, number>();
-
-    const provinceCount = new Map<string, number>();
-    const provinceValue = new Map<string, number>();
-
-    const countryCount = new Map<string, number>();
-    const countryValue = new Map<string, number>();
-
-    const categoryCount = new Map<string, number>();
-    const categoryValue = new Map<string, number>();
-
-    const cancelReasons = new Map<string, number>();
-
-    const funnel = {
-      new: 0,
-      received: 0,
-      checked: 0,
-      done: 0,
-      cancelled: 0,
-    };
-
-    for (const lead of filteredLeads) {
-      const status = lead.status || "";
-      const value = leadValueCents(lead);
-      const month = monthKey(lead.created_at, false);
-      const model = modelLabel(lead);
-      const channel = channelLabel(lead);
-      const category = categoryLabel(lead.model);
-      const province = provinceLabel(lead);
-      const country = countryLabel(lead);
-
-      if (status === "done") {
-        totalValue += value;
-
-        inc(monthlyCount, month);
-        inc(monthlyValue, month, value);
-
-        inc(modelCount, model);
-        inc(modelValue, model, value);
-
-        inc(channelCount, channel);
-        inc(channelValue, channel, value);
-        inc(channelDone, channel);
-
-        inc(provinceCount, province);
-        inc(provinceValue, province, value);
-
-        inc(countryCount, country);
-        inc(countryValue, country, value);
-
-        inc(categoryCount, category);
-        inc(categoryValue, category, value);
-      }
-
-      if (status === "cancelled") {
-        inc(cancelReasons, lead.cancel_reason || "Geen reden opgegeven");
-        inc(channelCancelled, channel);
-      }
-
-      if (status === "new") funnel.new += 1;
-      if (status.includes("received") || status.includes("shipment")) {
-        funnel.received += 1;
-      }
-      if (status.includes("check")) funnel.checked += 1;
-      if (status === "done") funnel.done += 1;
-      if (status === "cancelled") funnel.cancelled += 1;
-    }
-
-    for (const lead of previousFilteredLeads) {
-      if (lead.status !== "done") continue;
-
-      const value = leadValueCents(lead);
-      const month = monthKey(lead.created_at, false);
-
-      inc(previousMonthlyCount, month);
-      inc(previousMonthlyValue, month, value);
-    }
-
-    const monthOrder = [
-      "jan",
-      "feb",
-      "mrt",
-      "apr",
-      "mei",
-      "jun",
-      "jul",
-      "aug",
-      "sep",
-      "okt",
-      "nov",
-      "dec",
-    ];
-
-    const allMonths = Array.from(
-      new Set([
-        ...Array.from(monthlyCount.keys()),
-        ...Array.from(previousMonthlyCount.keys()),
-      ])
-    ).sort((a, b) => {
-      const ai = monthOrder.findIndex((m) => a.toLowerCase().startsWith(m));
-      const bi = monthOrder.findIndex((m) => b.toLowerCase().startsWith(m));
-      return ai - bi;
-    });
-
-    const monthRows = allMonths.map((month) => ({
-      month,
-      leads: monthlyCount.get(month) || 0,
-      leads_vorig_jaar: previousMonthlyCount.get(month) || 0,
-      value_cents: monthlyValue.get(month) || 0,
-      value_eur: Math.round((monthlyValue.get(month) || 0) / 100),
-      value_vorig_jaar_eur: Math.round(
-        (previousMonthlyValue.get(month) || 0) / 100
-      ),
-    }));
-
-    const modelRows = toRows(modelValue)
-      .slice(0, 15)
-      .map((r) => ({
-        name: String((r as any).name),
-        value_cents: Number(r.value),
-        value_eur: Math.round(Number(r.value) / 100),
-        count: modelCount.get(String((r as any).name)) || 0,
-      }));
-
-    const channelRows = toRows(channelValue)
-      .slice(0, 12)
-      .map((r) => ({
-        name: String((r as any).name),
-        value_cents: Number(r.value),
-        value_eur: Math.round(Number(r.value) / 100),
-        count: channelCount.get(String((r as any).name)) || 0,
-      }));
-
-    const channelScoreRows = Array.from(
-      new Set([
-        ...Array.from(channelDone.keys()),
-        ...Array.from(channelCancelled.keys()),
-      ])
-    )
-      .map((channel) => {
-        const done = channelDone.get(channel) || 0;
-        const cancelled = channelCancelled.get(channel) || 0;
-        const value = channelValue.get(channel) || 0;
-
-        return {
-          channel,
-          done,
-          cancelled,
-          value,
-          avgValue: done > 0 ? Math.round(value / done) : 0,
-          cancelRate: cancelRate(cancelled, done),
-        };
-      })
-      .sort((a, b) => b.value - a.value);
-
-    const provinceRows = toRows(provinceValue)
-      .slice(0, 15)
-      .map((r) => ({
-        name: String((r as any).name),
-        value_cents: Number(r.value),
-        value_eur: Math.round(Number(r.value) / 100),
-        count: provinceCount.get(String((r as any).name)) || 0,
-      }));
-
-    const countryRows = toRows(countryValue)
-      .slice(0, 15)
-      .map((r) => ({
-        name: String((r as any).name),
-        value_cents: Number(r.value),
-        value_eur: Math.round(Number(r.value) / 100),
-        count: countryCount.get(String((r as any).name)) || 0,
-      }));
-
-    const categoryRows = toRows(categoryValue).map((r) => ({
-      name: String((r as any).name),
-      value_cents: Number(r.value),
-      value_eur: Math.round(Number(r.value) / 100),
-      count: categoryCount.get(String((r as any).name)) || 0,
-    }));
-
-    const cancelRows = toRows(cancelReasons)
-      .slice(0, 12)
-      .map((r) => ({
-        name: String((r as any).name),
-        value: Number(r.value),
-      }));
-
-    const closedRows = [
-      { name: "Afgewerkt", value: doneLeads.length },
-      { name: "Geannuleerd", value: cancelledLeads.length },
-    ];
-
-    const funnelRows = [
-      { name: "Nieuw", value: funnel.new, fill: "#2563eb" },
-      { name: "Ontvangen", value: funnel.received, fill: "#0891b2" },
-      { name: "Controle", value: funnel.checked, fill: "#7c3aed" },
-      { name: "Afgewerkt", value: funnel.done, fill: "#059669" },
-      { name: "Geannuleerd", value: funnel.cancelled, fill: "#dc2626" },
-    ];
-
-    const bestChannel = channelScoreRows[0] || null;
-    const bestModel = modelRows[0] || null;
-    const bestCategory = categoryRows[0] || null;
-    const highestCancelChannel =
-      [...channelScoreRows]
-        .filter((x) => x.done + x.cancelled >= 3)
-        .sort((a, b) => b.cancelRate - a.cancelRate)[0] || null;
-
+  const options = useMemo(() => {
+    const uniq = (f: (r: Row) => string) => [...new Set(rows.map(f))].sort((a, b) => a.localeCompare(b, "nl"));
     return {
-      doneLeads,
-      cancelledLeads,
-      totalValue,
-      avgValue:
-        doneLeads.length > 0 ? Math.round(totalValue / doneLeads.length) : 0,
-      monthRows,
-      modelRows,
-      channelRows,
-      channelScoreRows,
-      provinceRows,
-      countryRows,
-      categoryRows,
-      cancelRows,
-      closedRows,
-      funnelRows,
-      bestChannel,
-      bestModel,
-      bestCategory,
-      highestCancelChannel,
+      cat: uniq((r) => r.cat),
+      channel: uniq((r) => r.channel),
+      method: ["Verzenden", ...uniq((r) => r.shop ?? "").filter(Boolean)],
     };
-  }, [filteredLeads, previousFilteredLeads]);
+  }, [rows]);
 
-  const channels = useMemo(
-    () => Array.from(new Set(leads.map((l) => channelLabel(l)))).sort(),
-    [leads]
-  );
+  const filtered = useMemo(() => rows.filter((r) =>
+    (!filters.cat || r.cat === filters.cat) &&
+    (!filters.channel || r.channel === filters.channel) &&
+    (!filters.method || (filters.method === "Verzenden" ? r.method === "ship" : r.shop === filters.method)) &&
+    (!filters.payout || (filters.payout === "voucher") === r.voucher) &&
+    (!filters.lang || r.lang === filters.lang)
+  ), [rows, filters]);
 
-  const categories = useMemo(
-    () => Array.from(new Set(leads.map((l) => categoryLabel(l.model)))).sort(),
-    [leads]
-  );
+  const inRange = (key: string, f: string, t: string) => key >= f && key <= t;
+  const cur = useMemo(() => filtered.filter((r) => inRange(dayKey(r.created), range.from, range.to)), [filtered, range]);
+  const prev = useMemo(() => (range.cmp ? filtered.filter((r) => inRange(dayKey(r.created), range.cmp!.from, range.cmp!.to)) : []), [filtered, range]);
+  const m = useMemo(() => metrics(cur), [cur]);
+  const pm = useMemo(() => (range.cmp ? metrics(prev) : null), [prev, range]);
 
-  const statuses = useMemo(
-    () => Array.from(new Set(leads.map((l) => l.status || "Onbekend"))).sort(),
-    [leads]
-  );
+  // Stroom: wat in de periode afgewerkt werd (op afwerkdatum), ongeacht wanneer de aanvraag kwam.
+  const flow = useMemo(() => {
+    const calc = (f: string, t: string) => {
+      const ds = filtered.filter((r) => r.status === "done" && r.doneAt && inRange(dayKey(r.doneAt), f, t));
+      return { n: ds.length, value: ds.reduce((a, r) => a + r.value, 0) };
+    };
+    return { cur: calc(range.from, range.to), prev: range.cmp ? calc(range.cmp.from, range.cmp.to) : null };
+  }, [filtered, range]);
 
-  const provinces = useMemo(
-    () => Array.from(new Set(leads.map((l) => provinceLabel(l)))).sort(),
-    [leads]
-  );
+  const openNow = useMemo(() => {
+    const o = filtered.filter((r) => outcome(r) === "open");
+    return { n: o.length, value: o.reduce((a, r) => a + r.value, 0), waiting: o.filter((r) => WAITING.has(r.status)).length };
+  }, [filtered]);
 
-  const countries = useMemo(
-    () => Array.from(new Set(leads.map((l) => countryLabel(l)))).sort(),
-    [leads]
-  );
+  /* ---------- trend ---------- */
+  const trend = useMemo(() => {
+    const b = bucketList(range.from, range.to, range.gran);
+    const bp = range.cmp ? bucketList(range.cmp.from, range.cmp.to, range.gran) : [];
+    const agg = (rs: Row[], list: string[]) => {
+      const map = new Map(list.map((k) => [k, { n: 0, done: 0, value: 0, o: { done: 0, open: 0, failed: 0, cancelled: 0 } as Record<Outcome, number> }]));
+      for (const r of rs) {
+        const k = bucketOf(dayKey(r.created), range.gran);
+        const e = map.get(k);
+        if (!e) continue;
+        e.n++;
+        const o = outcome(r);
+        e.o[o]++;
+        if (o === "done") { e.done++; e.value += r.value; }
+      }
+      return list.map((k) => ({ k, ...map.get(k)! }));
+    };
+    const a = agg(cur, b), p = agg(prev, bp);
+    return a.map((x, i) => ({
+      label: bucketLabel(x.k, range.gran),
+      key: x.k,
+      cur: trendMetric === "value" ? Math.round(x.value / 100) : x[trendMetric],
+      cmp: p[i] ? (trendMetric === "value" ? Math.round(p[i].value / 100) : p[i][trendMetric]) : undefined,
+      cmpKey: p[i]?.k,
+      ...x.o,
+    }));
+  }, [cur, prev, range, trendMetric]);
 
-  const insights = [
-    stats.bestChannel
-      ? `Beste kanaal/winkel op waarde: ${
-          stats.bestChannel.channel
-        } met ${euro(stats.bestChannel.value)} uit ${
-          stats.bestChannel.done
-        } afgewerkte leads.`
-      : null,
-    stats.bestModel
-      ? `Topmodel op waarde: ${stats.bestModel.name} met ${euro(
-          stats.bestModel.value_cents
-        )} en ${stats.bestModel.count} leads.`
-      : null,
-    stats.bestCategory
-      ? `Sterkste categorie: ${stats.bestCategory.name} met ${euro(
-          stats.bestCategory.value_cents
-        )} totaal.`
-      : null,
-    stats.highestCancelChannel
-      ? `Hoogste annulatiegraad: ${stats.highestCancelChannel.channel} met ${stats.highestCancelChannel.cancelRate}%.`
-      : null,
-  ].filter(Boolean);
+  /* ---------- uitsplitsing ---------- */
+  const breakdown = useMemo(() => {
+    const group = (rs: Row[]) => {
+      const g = new Map<string, Row[]>();
+      for (const r of rs) {
+        const k = dimValue(r, dim, channelLabels);
+        g.set(k, [...(g.get(k) ?? []), r]);
+      }
+      return g;
+    };
+    const gc = group(cur), gp = group(prev);
+    const list = [...gc.entries()].map(([k, rs]) => {
+      const x = metrics(rs);
+      const px = gp.get(k);
+      return { k, ...x, prevN: px ? px.length : 0, share: cur.length ? rs.length / cur.length : 0 };
+    });
+    const val = (r: any) => (r[sort.key] ?? -Infinity) as number | string;
+    list.sort((a, b) => {
+      const va = val(a), vb = val(b);
+      return (typeof va === "string" ? va.localeCompare(String(vb), "nl") : (va as number) - (vb as number)) * sort.dir;
+    });
+    return list;
+  }, [cur, prev, dim, sort, channelLabels]);
+
+  /* ---------- annulering, afkeuring, bewijs ---------- */
+  const reasons = useMemo(() => {
+    const cnt = (f: (r: Row) => string | null) => {
+      const map = new Map<string, number>();
+      for (const r of cur) { const k = f(r); if (k) map.set(k, (map.get(k) ?? 0) + 1); }
+      return [...map.entries()].sort((a, b) => b[1] - a[1]);
+    };
+    const FAIL_LABEL: Record<string, string> = { check_failed_technical: "Technisch defect", check_failed_grading: "Gradering", check_failed_ownership: "Geen bewijs van eigendom" };
+    const cancelBeforeReceipt = cur.filter((r) => r.status === "cancelled" && !r.receivedAt).length;
+    return {
+      cancel: cnt((r) => r.cancelReason),
+      fail: cnt((r) => (r.failedAs ? FAIL_LABEL[r.failedAs] ?? r.failedAs : null)),
+      proof: cnt((r) => (r.proof ? ({ requested: "Gevraagd, nog niet ontvangen", received: "Ontvangen, na te kijken", approved: "Goedgekeurd", rejected: "Afgekeurd" } as Record<string, string>)[r.proof] ?? r.proof : null)),
+      cancelBeforeReceipt,
+    };
+  }, [cur]);
+
+  /* ---------- doorlooptijden en ouderdom ---------- */
+  const timing = useMemo(() => {
+    const pairs = [
+      { label: "Aanvraag → toestel binnen", vals: cur.filter((r) => r.receivedAt).map((r) => hoursBetween(r.created, r.receivedAt!) / 24) },
+      { label: "Toestel binnen → goedgekeurd", vals: cur.filter((r) => r.receivedAt && r.approvedAt).map((r) => hoursBetween(r.receivedAt!, r.approvedAt!) / 24) },
+      { label: "Goedgekeurd → afgewerkt", vals: cur.filter((r) => r.approvedAt && r.doneAt).map((r) => hoursBetween(r.approvedAt!, r.doneAt!) / 24) },
+      { label: "Aanvraag → afgewerkt", vals: cur.filter((r) => r.doneAt).map((r) => hoursBetween(r.created, r.doneAt!) / 24) },
+    ];
+    const now = Date.now();
+    const BUCKETS = [{ l: "0–2 dagen", max: 2 }, { l: "3–7 dagen", max: 7 }, { l: "8–14 dagen", max: 14 }, { l: "15–30 dagen", max: 30 }, { l: "Meer dan 30 dagen", max: Infinity }];
+    const open = filtered.filter((r) => outcome(r) === "open");
+    const age = (iso: string) => (now - new Date(iso).getTime()) / 86400000;
+    const aging = BUCKETS.map((b, i) => {
+      const lo = i ? BUCKETS[i - 1].max : -1;
+      const inB = (d: number) => d > lo && d <= b.max;
+      return {
+        label: b.l,
+        waiting: open.filter((r) => WAITING.has(r.status) && inB(age(r.created))).length,
+        inside: open.filter((r) => !WAITING.has(r.status) && inB(age(r.receivedAt ?? r.created))).length,
+      };
+    });
+    return { stages: pairs.map((p) => ({ label: p.label, n: p.vals.length, med: median(p.vals), p75: quantile(p.vals, 0.75) })), aging };
+  }, [cur, filtered]);
+
+  /* ---------- weekdag × uur ---------- */
+  const heat = useMemo(() => {
+    const grid = Array.from({ length: 7 }, () => Array(24).fill(0) as number[]);
+    for (const r of cur) {
+      const parts = partsFmt.formatToParts(new Date(r.created));
+      const wd = WEEKDAYS.indexOf(parts.find((p) => p.type === "weekday")?.value ?? "");
+      const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+      if (wd >= 0) grid[wd][h % 24]++;
+    }
+    const max = Math.max(1, ...grid.flat());
+    return { grid, max };
+  }, [cur]);
+
+  /* ---------- prijsaanpassingen ---------- */
+  const priceAdj = useMemo(() => {
+    const adj = cur.filter((r) => r.priceChanges > 0 && r.priceFrom != null);
+    const diffs = adj.map((r) => r.price - (r.priceFrom ?? r.price));
+    const byModel = new Map<string, { n: number; diff: number }>();
+    adj.forEach((r, i) => { const e = byModel.get(r.model) ?? { n: 0, diff: 0 }; e.n++; e.diff += diffs[i]; byModel.set(r.model, e); });
+    const received = cur.filter((r) => reached.received(r)).length;
+    return {
+      n: adj.length,
+      share: received ? adj.length / received : null,
+      total: diffs.reduce((a, b) => a + b, 0),
+      avgPct: adj.length ? adj.reduce((a, r, i) => a + diffs[i] / Math.max(1, r.priceFrom ?? 1), 0) / adj.length : null,
+      models: [...byModel.entries()].sort((a, b) => a[1].diff - b[1].diff).slice(0, 6),
+    };
+  }, [cur]);
+
+  /* ---------- team (alleen voornamen) ---------- */
+  const team = useMemo(() => {
+    const map = new Map<string, { received: number; approved: number; done: number }>();
+    const add = (name: string | null, at: string | null, k: "received" | "approved" | "done") => {
+      if (!name || !at || !inRange(dayKey(at), range.from, range.to)) return;
+      const e = map.get(name) ?? { received: 0, approved: 0, done: 0 };
+      e[k]++;
+      map.set(name, e);
+    };
+    for (const r of filtered) { add(r.receivedBy, r.receivedAt, "received"); add(r.approvedBy, r.approvedAt, "approved"); add(r.doneBy, r.doneAt, "done"); }
+    return [...map.entries()].sort((a, b) => (b[1].received + b[1].approved + b[1].done) - (a[1].received + a[1].approved + a[1].done));
+  }, [filtered, range]);
+
+  /* ---------- export ---------- */
+  function exportCsv() {
+    const head = [DIMS.find((d) => d.key === dim)!.label, "Aanvragen", "Vorige periode", "Toestel binnen", "Afgewerkt", "Conversie", "Inkoopwaarde (EUR)", "Gemiddelde prijs (EUR)", "Geannuleerd"];
+    const lines = breakdown.map((r) => [r.k, r.n, r.prevN, r.received, r.done, r.conv == null ? "" : (r.conv * 100).toFixed(1), (r.value / 100).toFixed(2), r.avg == null ? "" : (r.avg / 100).toFixed(2), r.cancelled]);
+    const esc = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = [head, ...lines].map((l) => l.map(esc).join(";")).join("\n");
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `buyback-analyse-${dim}-${range.from}-${range.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const activeFilters = Object.values(filters).filter(Boolean).length;
+  const cmpLabel = range.cmp ? `${fmtDay(range.cmp.from)} – ${fmtDay(range.cmp.to)}` : null;
+  const shown = showAll ? breakdown : breakdown.slice(0, 15);
+  const maxN = Math.max(1, ...breakdown.map((r) => r.n));
+  const funnel = [
+    { label: "Aanvragen", n: m.n },
+    { label: "Toestel binnen", n: m.received },
+    { label: "Goedgekeurd", n: m.approved },
+    { label: "Afgewerkt", n: m.done },
+  ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-blue-50 to-indigo-100 p-4 space-y-5">
-      <div className="rounded-[2rem] bg-gradient-to-r from-slate-950 via-blue-950 to-indigo-950 p-7 text-white shadow-xl">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <div className="text-sm font-semibold text-blue-100">
-              📊 Admin analytics
-            </div>
-
-            <h1 className="mt-1 text-3xl font-black">
-              Leads Performance Dashboard
-            </h1>
-
-            <p className="mt-2 text-sm text-blue-100">
-              Analyse met aparte vergelijking voor winkels, verzending,
-              provincie en land.
-            </p>
-
-            <p className="mt-2 text-xs text-blue-200">
-              Periode: {from || "All time"} → {to}{" "}
-              {previousFrom && previousTo
-                ? `• Vorig jaar: ${previousFrom} → ${previousTo}`
-                : "• Geen vorig jaar vergelijking bij all time"}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => window.location.reload()}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-white/10 px-5 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20"
-              type="button"
-            >
-              <RefreshCw size={16} />
-              Refresh
-            </button>
-
-            <button
-              onClick={() => exportCsv(filteredLeads)}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 text-sm font-bold text-white transition hover:bg-blue-500"
-              type="button"
-            >
-              <Download size={16} />
-              Export CSV
-            </button>
-
-            <Link
-              href="/admin/leads"
-              className="inline-flex h-11 items-center justify-center rounded-2xl bg-white/10 px-5 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20"
-            >
-              ← Terug
-            </Link>
-          </div>
+    <div className={`${s.wrap} ${uiFont.className}`}>
+      <header className={s.head}>
+        <div>
+          <Link href="/admin/leads" className={s.back}>← Leads</Link>
+          <h1>Analyse buyback</h1>
+          <p className={s.sub}>
+            {fmtDay(range.from)} – {fmtDay(range.to)}
+            {cmpLabel && <> · vergeleken met {cmpLabel}</>}
+            {" · "}{nf.format(cur.length)} aanvragen
+          </p>
         </div>
-      </div>
+        <button type="button" className={s.ghost} onClick={exportCsv}>Exporteren (CSV)</button>
+      </header>
 
-      <form
-        action="/admin/leads/analytics"
-        className="rounded-3xl border bg-white p-4 shadow-sm"
-      >
-        <div className="grid gap-3 md:grid-cols-5">
-          <select
-            name="preset"
-            value={selectedPreset}
-            className="bb-select h-10 text-sm"
-            onChange={(e) => {
-              const next = e.target.value;
-              const form = e.currentTarget.form;
+      {loadError && <div role="alert" className={s.alert}>Niet alle leads konden geladen worden. Herlaad de pagina.</div>}
 
-              setSelectedPreset(next);
-
-              if (next !== "custom") {
-                window.setTimeout(() => {
-                  form?.requestSubmit();
-                }, 0);
-              }
-            }}
-          >
-            <option value="this_year">Dit jaar</option>
-            <option value="this_month">Deze maand</option>
-            <option value="last_60_days">Laatste 60 dagen</option>
-            <option value="last_90_days">Laatste 90 dagen</option>
-            <option value="last_12_months">Laatste 12 maanden</option>
-            <option value="all_time">All time</option>
-            <option value="custom">Custom</option>
-          </select>
-
-          {selectedPreset === "custom" && (
-            <>
-              <input
-                type="date"
-                name="from"
-                defaultValue={from}
-                className="bb-input h-10 text-sm"
-              />
-
-              <input
-                type="date"
-                name="to"
-                defaultValue={to}
-                className="bb-input h-10 text-sm"
-              />
-
-              <button className="bb-btn h-10 text-sm" type="submit">
-                Filter
-              </button>
-            </>
-          )}
-
-          {selectedPreset !== "custom" && (
-            <div className="md:col-span-3 flex items-center text-sm text-slate-500">
-              Periode wordt automatisch bepaald door de gekozen preset.
-            </div>
-          )}
-
-          <Link
-            href="/admin/leads/analytics"
-            className="bb-btn h-10 text-sm flex items-center justify-center"
-          >
-            Reset
-          </Link>
-        </div>
-      </form>
-
-      <div className="rounded-3xl border bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-5">
-          <select
-            value={channelFilter}
-            onChange={(e) => setChannelFilter(e.target.value)}
-            className="bb-select h-10 text-sm"
-          >
-            <option value="all">Alle winkels / verzending</option>
-            {channels.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={provinceFilter}
-            onChange={(e) => setProvinceFilter(e.target.value)}
-            className="bb-select h-10 text-sm"
-          >
-            <option value="all">Alle provincies</option>
-            {provinces.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={countryFilter}
-            onChange={(e) => setCountryFilter(e.target.value)}
-            className="bb-select h-10 text-sm"
-          >
-            <option value="all">Alle landen</option>
-            {countries.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="bb-select h-10 text-sm"
-          >
-            <option value="all">Alle categorieën</option>
-            {categories.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bb-select h-10 text-sm"
-          >
-            <option value="all">Alle statussen</option>
-            {statuses.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {drilldown.type && drilldown.value && (
-        <div className="rounded-3xl border bg-white p-4 shadow-sm flex items-center justify-between">
-          <div className="text-sm font-medium text-slate-700">
-            Actieve drill-down:{" "}
-            <span className="font-bold">{drilldown.type}</span> ={" "}
-            <span className="font-bold">{drilldown.value}</span>
-          </div>
-
-          <button
-            type="button"
-            className="bb-btn h-9 text-sm px-3"
-            onClick={() => setDrilldown({ type: null, value: null })}
-          >
-            Toon alles
-          </button>
-        </div>
-      )}
-
-      <section className="rounded-3xl border bg-white p-5 shadow-sm">
-        <div className="mb-3 flex items-center gap-2 text-lg font-semibold">
-          <Sparkles size={18} />
-          Management summary
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-2">
-          {insights.map((txt, i) => (
-            <div
-              key={i}
-              className="rounded-2xl border bg-slate-50 p-4 text-sm font-medium text-slate-700"
-            >
-              {txt}
-            </div>
+      <section className={s.controls} aria-label="Periode en filters">
+        <div className={s.segment} role="group" aria-label="Periode">
+          {PRESETS.map((p) => (
+            <button key={p.key} type="button" aria-pressed={preset === p.key} onClick={() => setPreset(p.key)}>{p.label}</button>
           ))}
         </div>
+        {preset === "custom" && (
+          <div className={s.dates}>
+            <label>Van<input type="date" value={customFrom} min={firstKey} max={todayKey()} onChange={(e) => setCustomFrom(e.target.value)} /></label>
+            <label>Tot<input type="date" value={customTo} min={firstKey} max={todayKey()} onChange={(e) => setCustomTo(e.target.value)} /></label>
+          </div>
+        )}
+        <label className={s.select}>Vergelijk met
+          <select value={compare} onChange={(e) => setCompare(e.target.value as Compare)}>
+            <option value="prev">Vorige periode</option>
+            <option value="year">Zelfde periode vorig jaar</option>
+            <option value="none">Niet vergelijken</option>
+          </select>
+        </label>
+        <div className={s.filterRow}>
+          <label className={s.select}>Categorie
+            <select value={filters.cat} onChange={(e) => setFilters({ ...filters, cat: e.target.value })}>
+              <option value="">Alle</option>
+              {options.cat.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className={s.select}>Herkomst
+            <select value={filters.channel} onChange={(e) => setFilters({ ...filters, channel: e.target.value })}>
+              <option value="">Alle</option>
+              {options.channel.map((c) => <option key={c} value={c}>{channelLabels[c] ?? c}</option>)}
+            </select>
+          </label>
+          <label className={s.select}>Levering
+            <select value={filters.method} onChange={(e) => setFilters({ ...filters, method: e.target.value })}>
+              <option value="">Alle</option>
+              {options.method.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className={s.select}>Uitbetaling
+            <select value={filters.payout} onChange={(e) => setFilters({ ...filters, payout: e.target.value })}>
+              <option value="">Alle</option>
+              <option value="voucher">Tegoedbon</option>
+              <option value="transfer">Overschrijving</option>
+            </select>
+          </label>
+          <label className={s.select}>Taal
+            <select value={filters.lang} onChange={(e) => setFilters({ ...filters, lang: e.target.value })}>
+              <option value="">Alle</option>
+              <option value="nl">NL</option>
+              <option value="fr">FR</option>
+              <option value="en">EN</option>
+            </select>
+          </label>
+          {activeFilters > 0 && <button type="button" className={s.link} onClick={() => setFilters(NO_FILTERS)}>Filters wissen ({activeFilters})</button>}
+        </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card
-          icon={<Euro size={22} />}
-          title="Totale waarde"
-          value={euro(stats.totalValue)}
-          sub={`${pctDiff(stats.totalValue, previousStats.totalValue)} vs vorig jaar`}
-        />
+      {/* ---------- kerncijfers ---------- */}
+      <section className={s.kpis} aria-label="Kerncijfers">
+        <Kpi label="Aanvragen" value={nf.format(m.n)} cur={m.n} prev={pm?.n} />
+        <Kpi label="Toestel binnen" value={nf.format(m.received)} note={pct(m.recRate) + " van de aanvragen"} cur={m.received} prev={pm?.received} />
+        <Kpi label="Afgewerkt" value={nf.format(m.done)} note={"conversie " + pct(m.conv)} cur={m.done} prev={pm?.done} />
+        <Kpi label="Inkoopwaarde afgewerkt" value={euro(m.value)} cur={m.value} prev={pm?.value} />
+        <Kpi label="Gemiddelde aankoopprijs" value={m.avg == null ? "–" : euro(m.avg)} cur={m.avg} prev={pm?.avg} />
+        <Kpi label="Geannuleerd" value={pct(m.cancelRate)} note={nf.format(m.cancelled) + " aanvragen"} cur={m.cancelRate} prev={pm?.cancelRate} rate lowerIsBetter />
+        <Kpi label="Aanvraag → toestel binnen" value={days(m.tReceive)} note="mediaan" cur={m.tReceive} prev={pm?.tReceive} lowerIsBetter />
+        <Kpi label="Binnen → afgewerkt" value={days(m.tFinish)} note="mediaan" cur={m.tFinish} prev={pm?.tFinish} lowerIsBetter />
+      </section>
 
-        <Card
-          icon={<CheckCircle2 size={22} />}
-          title="Afgewerkt"
-          value={String(stats.doneLeads.length)}
-          sub={`${pctDiff(stats.doneLeads.length, previousStats.done)} vs vorig jaar`}
-        />
+      <section className={s.strip} aria-label="Stroom en openstaand">
+        <div>
+          <span className={s.stripLabel}>Afgewerkt in deze periode</span>
+          <strong>{nf.format(flow.cur.n)} toestellen · {euro(flow.cur.value)}</strong>
+          <small>op datum van afwerking, ook voor oudere aanvragen{flow.prev ? ` · vorige: ${nf.format(flow.prev.n)} · ${euro(flow.prev.value)}` : ""}</small>
+        </div>
+        <div>
+          <span className={s.stripLabel}>Nu open</span>
+          <strong>{nf.format(openNow.n)} leads · {euro(openNow.value)}</strong>
+          <small>{nf.format(openNow.waiting)} wachten op het toestel, {nf.format(openNow.n - openNow.waiting)} zijn binnen</small>
+        </div>
+      </section>
 
-        <Card
-          icon={<XCircle size={22} />}
-          title="Geannuleerd"
-          value={String(stats.cancelledLeads.length)}
-          sub={`${pctDiff(stats.cancelledLeads.length, previousStats.cancelled)} vs vorig jaar`}
-        />
-
-        <Card
-          icon={<Activity size={22} />}
-          title="Gefilterde leads"
-          value={String(filteredLeads.length)}
-          sub={`${pctDiff(filteredLeads.length, previousStats.total)} vs vorig jaar`}
-        />
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title="Leads per maand vs vorig jaar">
-          <ResponsiveContainer width="100%" height={360}>
-            <BarChart data={stats.monthRows}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="leads"
-                name="Leads huidig jaar"
-                radius={[8, 8, 0, 0]}
-                fill="#2563eb"
-              />
-              <Bar
-                dataKey="leads_vorig_jaar"
-                name="Leads vorig jaar"
-                radius={[8, 8, 0, 0]}
-                fill="#94a3b8"
-              />
-            </BarChart>
+      {/* ---------- trend ---------- */}
+      <section className={s.card}>
+        <div className={s.cardHead}>
+          <h2>{trendMetric === "n" ? "Aanvragen" : trendMetric === "done" ? "Afgewerkt" : "Inkoopwaarde (€)"} per {range.gran === "day" ? "dag" : range.gran === "week" ? "week" : "maand"}</h2>
+          <div className={s.segment} role="group" aria-label="Maat">
+            {([["n", "Aanvragen"], ["done", "Afgewerkt"], ["value", "Inkoopwaarde"]] as const).map(([k, l]) => (
+              <button key={k} type="button" aria-pressed={trendMetric === k} onClick={() => setTrendMetric(k)}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <Legend items={[{ c: C.current, l: "Deze periode" }, ...(range.cmp ? [{ c: C.compare, l: compare === "year" ? "Vorig jaar" : "Vorige periode", dash: true }] : [])]} />
+        <div className={s.chart} style={{ height: 300 }}>
+          <ResponsiveContainer>
+            <ComposedChart data={trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="22%">
+              <CartesianGrid vertical={false} stroke="#e9eef2" />
+              <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "#dce4eb" }} tick={{ fontSize: 12, fill: "#6f8293" }} interval="preserveStartEnd" minTickGap={16} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6f8293" }} width={48} tickFormatter={(v) => (trendMetric === "value" ? `€${nf.format(v)}` : nf.format(v))} />
+              <Tooltip cursor={{ fill: "rgba(10,111,174,.06)" }} content={<TrendTip metric={trendMetric} gran={range.gran} />} />
+              <Bar dataKey="cur" fill={C.current} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+              {range.cmp && <Line dataKey="cmp" stroke={C.compare} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />}
+            </ComposedChart>
           </ResponsiveContainer>
-        </ChartCard>
+        </div>
+        <button type="button" className={s.link} onClick={() => setShowTrendTable((v) => !v)}>{showTrendTable ? "Tabel verbergen" : "Als tabel tonen"}</button>
+        {showTrendTable && (
+          <div className={s.tableWrap}>
+            <table className={s.table}>
+              <thead><tr><th>Periode</th><th className={s.num}>Deze periode</th>{range.cmp && <th className={s.num}>Vergelijking</th>}</tr></thead>
+              <tbody>{trend.map((t) => <tr key={t.key}><td>{t.label}</td><td className={s.num}>{nf.format(t.cur)}</td>{range.cmp && <td className={s.num}>{t.cmp == null ? "–" : nf.format(t.cmp)}</td>}</tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-        <ChartCard title="Waarde per maand vs vorig jaar">
-          <ResponsiveContainer width="100%" height={360}>
-            <AreaChart data={stats.monthRows}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis />
-              <Tooltip formatter={(value) => `${value}€`} />
-              <Legend />
-              <Area
-                type="monotone"
-                dataKey="value_eur"
-                name="Waarde huidig jaar (€)"
-                stroke="#7c3aed"
-                fill="#c4b5fd"
-              />
-              <Area
-                type="monotone"
-                dataKey="value_vorig_jaar_eur"
-                name="Waarde vorig jaar (€)"
-                stroke="#64748b"
-                fill="#cbd5e1"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
+      <div className={s.grid2}>
+        {/* ---------- trechter ---------- */}
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Van aanvraag tot aankoop</h2></div>
+          <ol className={s.funnel}>
+            {funnel.map((f, i) => {
+              const base = funnel[0].n || 1;
+              const drop = i ? funnel[i - 1].n - f.n : 0;
+              return (
+                <li key={f.label}>
+                  <div className={s.funnelTop}><span>{f.label}</span><strong>{nf.format(f.n)}</strong><em>{pct(f.n / base)}</em></div>
+                  <div className={s.funnelTrack}><span style={{ width: `${(f.n / base) * 100}%` }} /></div>
+                  {i > 0 && drop > 0 && <small>{nf.format(drop)} kwamen niet verder ({pct(drop / (funnel[i - 1].n || 1))})</small>}
+                </li>
+              );
+            })}
+          </ol>
+          <p className={s.note}>{nf.format(m.open)} aanvragen lopen nog, {nf.format(m.failed)} werden afgekeurd en {nf.format(m.cancelled)} geannuleerd, waarvan {nf.format(reasons.cancelBeforeReceipt)} vóór het toestel binnen was.</p>
+        </section>
 
-        <ChartCard title="Waarde per model + aantallen">
-          <ResponsiveContainer width="100%" height={420}>
-            <BarChart data={stats.modelRows} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis type="number" />
-              <YAxis type="category" dataKey="name" width={140} />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="value_eur"
-                fill="#7c3aed"
-                name="Waarde (€)"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "model", value: data.name });
-                  }
-                }}
-              />
-              <Bar
-                dataKey="count"
-                fill="#06b6d4"
-                name="Aantal"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "model", value: data.name });
-                  }
-                }}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Waarde per winkel / verzending + aantallen">
-          <ResponsiveContainer width="100%" height={420}>
-            <BarChart data={stats.channelRows} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis type="number" />
-              <YAxis type="category" dataKey="name" width={140} />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="value_eur"
-                fill="#2563eb"
-                name="Waarde (€)"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "channel", value: data.name });
-                  }
-                }}
-              />
-              <Bar
-                dataKey="count"
-                fill="#16a34a"
-                name="Aantal"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "channel", value: data.name });
-                  }
-                }}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Waarde per provincie + aantallen">
-          <ResponsiveContainer width="100%" height={420}>
-            <BarChart data={stats.provinceRows} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis type="number" />
-              <YAxis type="category" dataKey="name" width={140} />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="value_eur"
-                fill="#0891b2"
-                name="Waarde (€)"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "province", value: data.name });
-                  }
-                }}
-              />
-              <Bar
-                dataKey="count"
-                fill="#475569"
-                name="Aantal"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "province", value: data.name });
-                  }
-                }}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Waarde per land + aantallen">
-          <ResponsiveContainer width="100%" height={420}>
-            <BarChart data={stats.countryRows} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis type="number" />
-              <YAxis type="category" dataKey="name" width={140} />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="value_eur"
-                fill="#db2777"
-                name="Waarde (€)"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "country", value: data.name });
-                  }
-                }}
-              />
-              <Bar
-                dataKey="count"
-                fill="#64748b"
-                name="Aantal"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "country", value: data.name });
-                  }
-                }}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Waarde per categorie + aantallen">
-          <ResponsiveContainer width="100%" height={420}>
-            <BarChart data={stats.categoryRows}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
-              <YAxis />
-              <Tooltip />
-              <Legend />
-              <Bar
-                dataKey="value_eur"
-                fill="#f97316"
-                name="Waarde (€)"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "category", value: data.name });
-                  }
-                }}
-              />
-              <Bar
-                dataKey="count"
-                fill="#475569"
-                name="Aantal"
-                onClick={(data: any) => {
-                  if (data?.name) {
-                    setDrilldown({ type: "category", value: data.name });
-                  }
-                }}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="Afgewerkt vs geannuleerd">
-          <ResponsiveContainer width="100%" height={420}>
-            <PieChart>
-              <Pie
-                data={stats.closedRows}
-                dataKey="value"
-                nameKey="name"
-                outerRadius={130}
-                label
-                onClick={(data: any) => {
-                  if (data?.name === "Afgewerkt") {
-                    setDrilldown({ type: "status", value: "done" });
-                  }
-
-                  if (data?.name === "Geannuleerd") {
-                    setDrilldown({ type: "status", value: "cancelled" });
-                  }
-                }}
-              >
-                {stats.closedRows.map((_, index) => (
-                  <Cell key={index} fill={COLORS[index % COLORS.length]} />
+        {/* ---------- uitkomst per periode ---------- */}
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Uitkomst van de aanvragen per {range.gran === "day" ? "dag" : range.gran === "week" ? "week" : "maand"}</h2></div>
+          <Legend items={(["done", "open", "failed", "cancelled"] as Outcome[]).map((o) => ({ c: C[o], l: OUTCOME_LABEL[o] }))} />
+          <div className={s.chart} style={{ height: 260 }}>
+            <ResponsiveContainer>
+              <BarChart data={trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="22%">
+                <CartesianGrid vertical={false} stroke="#e9eef2" />
+                <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "#dce4eb" }} tick={{ fontSize: 12, fill: "#6f8293" }} interval="preserveStartEnd" minTickGap={16} />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6f8293" }} width={36} />
+                <Tooltip cursor={{ fill: "rgba(10,111,174,.06)" }} content={<OutcomeTip />} />
+                {(["done", "open", "failed", "cancelled"] as Outcome[]).map((o, i, arr) => (
+                  <Bar key={o} dataKey={o} stackId="o" fill={C[o]} stroke="#fff" strokeWidth={1} radius={i === arr.length - 1 ? [4, 4, 0, 0] : 0} isAnimationActive={false} />
                 ))}
-              </Pie>
-              <Tooltip />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
       </div>
 
-      <section className="rounded-3xl border bg-white shadow-sm overflow-hidden">
-        <div className="border-b px-6 py-4 text-lg font-semibold flex items-center gap-2">
-          <Truck size={18} />
-          Winkel / verzending scorecard
+      {/* ---------- uitsplitsing ---------- */}
+      <section className={s.card}>
+        <div className={s.cardHead}>
+          <h2>Uitgesplitst per {DIMS.find((d) => d.key === dim)!.label.toLowerCase()}</h2>
+          <div className={s.segment} role="group" aria-label="Uitsplitsen per">
+            {DIMS.map((d) => <button key={d.key} type="button" aria-pressed={dim === d.key} onClick={() => { setDim(d.key); setShowAll(false); }}>{d.label}</button>)}
+          </div>
         </div>
-
-        <div className="overflow-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50">
+        {dim === "channel" && <p className={s.note}>Herkomst wordt bijgehouden sinds 3 december 2026. Oudere aanvragen staan onder Onbekend.</p>}
+        <div className={s.tableWrap}>
+          <table className={s.table}>
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left">Kanaal</th>
-                <th className="px-4 py-3 text-right">Waarde</th>
-                <th className="px-4 py-3 text-right">Afgewerkt</th>
-                <th className="px-4 py-3 text-right">Gem. waarde</th>
-                <th className="px-4 py-3 text-right">Geannuleerd</th>
-                <th className="px-4 py-3 text-right">Cancel rate</th>
+                {([["k", DIMS.find((d) => d.key === dim)!.label, false], ["n", "Aanvragen", true], ["prevN", range.cmp ? "Δ vergelijking" : "", true], ["received", "Binnen", true], ["done", "Afgewerkt", true], ["conv", "Conversie", true], ["value", "Inkoopwaarde", true], ["avg", "Gem. prijs", true], ["cancelRate", "Geannuleerd", true]] as const)
+                  .filter(([k]) => k !== "prevN" || range.cmp)
+                  .map(([k, l, num]) => (
+                    <th key={k} className={num ? s.num : undefined} aria-sort={sort.key === k ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+                      <button type="button" onClick={() => setSort({ key: k, dir: sort.key === k ? (sort.dir === 1 ? -1 : 1) : k === "k" ? 1 : -1 })}>{l}{sort.key === k ? (sort.dir === 1 ? " ↑" : " ↓") : ""}</button>
+                    </th>
+                  ))}
               </tr>
             </thead>
-
             <tbody>
-              {stats.channelScoreRows.map((row) => (
-                <tr
-                  key={row.channel}
-                  className="border-t hover:bg-slate-50 cursor-pointer"
-                  onClick={() =>
-                    setDrilldown({
-                      type: "channel",
-                      value: row.channel,
-                    })
-                  }
-                >
-                  <td className="px-4 py-3 font-medium">{row.channel}</td>
-                  <td className="px-4 py-3 text-right">{euro(row.value)}</td>
-                  <td className="px-4 py-3 text-right">{row.done}</td>
-                  <td className="px-4 py-3 text-right">
-                    {euro(row.avgValue)}
+              {shown.map((r) => (
+                <tr key={r.k}>
+                  <td>
+                    <div className={s.dimCell}><span>{r.k}</span><span className={s.shareBar} aria-hidden="true"><span style={{ width: `${(r.n / maxN) * 100}%` }} /></span></div>
                   </td>
-                  <td className="px-4 py-3 text-right">{row.cancelled}</td>
-                  <td className="px-4 py-3 text-right">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-bold ${
-                        row.cancelRate >= 30
-                          ? "bg-red-100 text-red-700"
-                          : row.cancelRate >= 15
-                          ? "bg-orange-100 text-orange-700"
-                          : "bg-green-100 text-green-700"
-                      }`}
-                    >
-                      {row.cancelRate}%
-                    </span>
-                  </td>
+                  <td className={s.num}>{nf.format(r.n)} <small className={s.muted}>{pct(r.share)}</small></td>
+                  {range.cmp && <td className={s.num}><Delta cur={r.n} prev={r.prevN} /></td>}
+                  <td className={s.num}>{nf.format(r.received)}</td>
+                  <td className={s.num}>{nf.format(r.done)}</td>
+                  <td className={s.num}>{pct(r.conv)}</td>
+                  <td className={s.num}>{euro(r.value)}</td>
+                  <td className={s.num}>{r.avg == null ? "–" : euro(r.avg)}</td>
+                  <td className={s.num}>{pct(r.cancelRate)}</td>
                 </tr>
               ))}
+              {!breakdown.length && <tr><td colSpan={9} className={s.empty}>Geen aanvragen in deze periode.</td></tr>}
             </tbody>
+            {breakdown.length > 1 && (
+              <tfoot>
+                <tr>
+                  <td>Totaal</td>
+                  <td className={s.num}>{nf.format(m.n)}</td>
+                  {range.cmp && <td className={s.num}><Delta cur={m.n} prev={pm?.n ?? 0} /></td>}
+                  <td className={s.num}>{nf.format(m.received)}</td>
+                  <td className={s.num}>{nf.format(m.done)}</td>
+                  <td className={s.num}>{pct(m.conv)}</td>
+                  <td className={s.num}>{euro(m.value)}</td>
+                  <td className={s.num}>{m.avg == null ? "–" : euro(m.avg)}</td>
+                  <td className={s.num}>{pct(m.cancelRate)}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
+        {breakdown.length > 15 && <button type="button" className={s.link} onClick={() => setShowAll((v) => !v)}>{showAll ? "Toon de top 15" : `Toon alle ${breakdown.length}`}</button>}
       </section>
 
-      <div className="rounded-3xl border bg-white shadow-sm overflow-hidden">
-        <div className="border-b px-6 py-4 text-lg font-semibold">
-          Drill-down leads ({filteredLeads.length})
-        </div>
-
-        <div className="overflow-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-4 py-3 text-left">Order</th>
-                <th className="px-4 py-3 text-left">Model</th>
-                <th className="px-4 py-3 text-left">Kanaal</th>
-                <th className="px-4 py-3 text-left">Provincie</th>
-                <th className="px-4 py-3 text-left">Land</th>
-                <th className="px-4 py-3 text-left">Status</th>
-                <th className="px-4 py-3 text-left">Waarde</th>
-                <th className="px-4 py-3 text-left">Klant</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {filteredLeads.slice(0, 50).map((lead) => (
-                <tr key={lead.id} className="border-t hover:bg-slate-50">
-                  <td className="px-4 py-3">{lead.order_code || "—"}</td>
-                  <td className="px-4 py-3">{modelLabel(lead)}</td>
-                  <td className="px-4 py-3">{channelLabel(lead)}</td>
-                  <td className="px-4 py-3">{provinceLabel(lead)}</td>
-                  <td className="px-4 py-3">{countryLabel(lead)}</td>
-                  <td className="px-4 py-3">{lead.status || "—"}</td>
-                  <td className="px-4 py-3 font-medium">
-                    {euro(leadValueCents(lead))}
-                  </td>
-                  <td className="px-4 py-3">
-                    {[lead.first_name, lead.last_name]
-                      .filter(Boolean)
-                      .join(" ") || "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <div className={s.grid3}>
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Redenen van annulatie</h2></div>
+          <BarList items={reasons.cancel} total={m.cancelled} empty="Geen annulaties in deze periode." />
+        </section>
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Afgekeurd na controle</h2></div>
+          <BarList items={reasons.fail} total={m.failed} empty="Geen afkeuringen in deze periode." />
+        </section>
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Bewijs van eigendom</h2></div>
+          <BarList items={reasons.proof} total={reasons.proof.reduce((a, [, n]) => a + n, 0)} empty="Nog geen bewijs gevraagd in deze periode." />
+        </section>
       </div>
+
+      <div className={s.grid2}>
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Doorlooptijden</h2></div>
+          <div className={s.tableWrap}>
+            <table className={s.table}>
+              <thead><tr><th>Stap</th><th className={s.num}>Mediaan</th><th className={s.num}>3 op 4 binnen</th><th className={s.num}>Leads</th></tr></thead>
+              <tbody>{timing.stages.map((t) => <tr key={t.label}><td>{t.label}</td><td className={s.num}><strong>{days(t.med)}</strong></td><td className={s.num}>{days(t.p75)}</td><td className={s.num}>{nf.format(t.n)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <h3 className={s.h3}>Open leads volgens ouderdom</h3>
+          <div className={s.tableWrap}>
+            <table className={s.table}>
+              <thead><tr><th>Ouderdom</th><th className={s.num}>Wacht op toestel</th><th className={s.num}>Toestel binnen</th></tr></thead>
+              <tbody>{timing.aging.map((a) => <tr key={a.label}><td>{a.label}</td><td className={s.num}>{nf.format(a.waiting)}</td><td className={s.num}>{nf.format(a.inside)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <p className={s.note}>Wachten op toestel telt vanaf de aanvraag, binnen vanaf de ontvangst. Alle open leads, los van de gekozen periode.</p>
+        </section>
+
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Wanneer komen de aanvragen binnen?</h2></div>
+          <div className={s.heat} role="table" aria-label="Aanvragen per weekdag en uur">
+            <div role="row" className={s.heatRow}>
+              <span role="columnheader" />
+              {Array.from({ length: 24 }, (_, h) => <span key={h} role="columnheader" className={s.heatHour}>{h % 3 === 0 ? h : ""}</span>)}
+            </div>
+            {heat.grid.map((row, d) => (
+              <div role="row" key={d} className={s.heatRow}>
+                <span role="rowheader" className={s.heatDay}>{WEEKDAY_NL[d]}</span>
+                {row.map((v, h) => {
+                  const step = v ? Math.min(HEAT.length - 1, 1 + Math.floor((v / heat.max) * (HEAT.length - 2))) : 0;
+                  return <span key={h} role="cell" className={s.heatCell} style={{ background: HEAT[step] }} title={`${WEEKDAY_NL[d]} ${h}:00–${h}:59: ${v} aanvragen`} aria-label={`${WEEKDAY_NL[d]} ${h} uur: ${v}`} />;
+                })}
+              </div>
+            ))}
+          </div>
+          <div className={s.heatScale}><span>Minder</span>{HEAT.map((c) => <i key={c} style={{ background: c }} />)}<span>Meer</span></div>
+          <p className={s.note}>Tijd in België. Beweeg over een vakje voor het aantal.</p>
+        </section>
+      </div>
+
+      <div className={s.grid2}>
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Prijsaanpassingen na controle</h2></div>
+          <div className={s.mini}>
+            <div><span>Aangepast</span><strong>{nf.format(priceAdj.n)}</strong><small>{pct(priceAdj.share)} van de binnengekomen toestellen</small></div>
+            <div><span>Verschil in totaal</span><strong>{priceAdj.total ? (priceAdj.total > 0 ? "+" : "−") + euro(Math.abs(priceAdj.total)) : "€ 0"}</strong><small>tegenover het eerste bod</small></div>
+            <div><span>Gemiddeld per toestel</span><strong>{priceAdj.avgPct == null ? "–" : (priceAdj.avgPct > 0 ? "+" : "") + pct(priceAdj.avgPct)}</strong><small>van het eerste bod</small></div>
+          </div>
+          {priceAdj.models.length > 0 && (
+            <div className={s.tableWrap}>
+              <table className={s.table}>
+                <thead><tr><th>Model</th><th className={s.num}>Aangepast</th><th className={s.num}>Verschil</th></tr></thead>
+                <tbody>{priceAdj.models.map(([k, v]) => <tr key={k}><td>{k}</td><td className={s.num}>{v.n}</td><td className={s.num}>{v.diff > 0 ? "+" : "−"}{euro(Math.abs(v.diff))}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className={s.card}>
+          <div className={s.cardHead}><h2>Team in deze periode</h2></div>
+          {team.length ? (
+            <div className={s.tableWrap}>
+              <table className={s.table}>
+                <thead><tr><th>Medewerker</th><th className={s.num}>Ontvangen</th><th className={s.num}>Goedgekeurd</th><th className={s.num}>Afgewerkt</th></tr></thead>
+                <tbody>{team.map(([k, v]) => <tr key={k}><td>{k}</td><td className={s.num}>{v.received}</td><td className={s.num}>{v.approved}</td><td className={s.num}>{v.done}</td></tr>)}</tbody>
+              </table>
+            </div>
+          ) : <p className={s.empty}>Geen handelingen in deze periode.</p>}
+          <p className={s.note}>Telt wie de status als eerste zette, op de datum van die stap.</p>
+        </section>
+      </div>
+
+      <p className={s.foot}>Testaanvragen tellen niet mee. Bijgewerkt {new Date(generatedAt).toLocaleString("nl-BE", { timeZone: TZ })}.</p>
     </div>
   );
 }
 
-function Card({
-  icon,
-  title,
-  value,
-  sub,
-}: {
-  icon: ReactNode;
-  title: string;
-  value: string;
-  sub?: string;
-}) {
+/* ---------- onderdelen ---------- */
+function Delta({ cur, prev, rate, lowerIsBetter }: { cur: number | null | undefined; prev: number | null | undefined; rate?: boolean; lowerIsBetter?: boolean }) {
+  if (cur == null || prev == null) return <span className={s.muted}>–</span>;
+  if (rate) {
+    const d = (cur - prev) * 100;
+    if (Math.abs(d) < 0.05) return <span className={s.flat}>= gelijk</span>;
+    const good = lowerIsBetter ? d < 0 : d > 0;
+    return <span className={good ? s.up : s.down}>{d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1).replace(".", ",")} ptn</span>;
+  }
+  if (!prev) return cur ? <span className={s.flat}>nieuw</span> : <span className={s.muted}>–</span>;
+  const d = (cur - prev) / prev;
+  if (Math.abs(d) < 0.005) return <span className={s.flat}>= gelijk</span>;
+  const good = lowerIsBetter ? d < 0 : d > 0;
+  return <span className={good ? s.up : s.down}>{d > 0 ? "▲" : "▼"} {Math.abs(d * 100).toFixed(0)} %</span>;
+}
+
+function Kpi({ label, value, note, cur, prev, rate, lowerIsBetter }: { label: string; value: string; note?: string; cur: number | null | undefined; prev: number | null | undefined; rate?: boolean; lowerIsBetter?: boolean }) {
   return (
-    <div className="rounded-3xl border bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div className="text-slate-500">{title}</div>
-        <div className="text-slate-400">{icon}</div>
-      </div>
-
-      <div className="mt-4 text-3xl font-bold">{value}</div>
-
-      {sub && (
-        <div className="mt-2 text-xs font-medium text-slate-500">{sub}</div>
-      )}
+    <div className={s.kpi}>
+      <span className={s.kpiLabel}>{label}</span>
+      <strong className={s.kpiValue}>{value}</strong>
+      <span className={s.kpiFoot}>
+        {prev !== undefined && <Delta cur={cur} prev={prev} rate={rate} lowerIsBetter={lowerIsBetter} />}
+        {note && <span className={s.muted}>{note}</span>}
+      </span>
     </div>
   );
 }
 
-function ChartCard({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
+function Legend({ items }: { items: { c: string; l: string; dash?: boolean }[] }) {
   return (
-    <div className="rounded-3xl border bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center gap-2 text-lg font-semibold">
-        <TrendingUp size={18} />
-        {title}
-      </div>
+    <ul className={s.legend}>
+      {items.map((i) => <li key={i.l}><i style={i.dash ? { background: "none", borderTop: `2px dashed ${i.c}`, height: 0 } : { background: i.c }} />{i.l}</li>)}
+    </ul>
+  );
+}
 
-      {children}
+function BarList({ items, total, empty }: { items: [string, number][]; total: number; empty: string }) {
+  if (!items.length) return <p className={s.empty}>{empty}</p>;
+  const max = Math.max(...items.map(([, n]) => n));
+  return (
+    <ul className={s.barList}>
+      {items.map(([k, n]) => (
+        <li key={k}>
+          <div className={s.barTop}><span>{k}</span><strong>{n}</strong><em>{pct(total ? n / total : 0)}</em></div>
+          <div className={s.barTrack}><span style={{ width: `${(n / max) * 100}%` }} /></div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TrendTip({ active, payload, metric, gran }: any) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  const f = (v: number | undefined) => (v == null ? "–" : metric === "value" ? `€ ${nf.format(v)}` : nf.format(v));
+  return (
+    <div className={s.tip}>
+      <strong>{gran === "week" ? `Week van ${p.label}` : p.label}</strong>
+      <div><i style={{ background: C.current }} />Deze periode <b>{f(p.cur)}</b></div>
+      {p.cmp !== undefined && <div><i style={{ background: C.compare }} />Vergelijking{p.cmpKey ? ` (${gran === "month" ? bucketLabel(p.cmpKey, "month") : bucketLabel(p.cmpKey, "day")})` : ""} <b>{f(p.cmp)}</b></div>}
+    </div>
+  );
+}
+
+function OutcomeTip({ active, payload }: any) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className={s.tip}>
+      <strong>{p.label}</strong>
+      {(["done", "open", "failed", "cancelled"] as Outcome[]).map((o) => (
+        <Fragment key={o}><div><i style={{ background: C[o] }} />{OUTCOME_LABEL[o]} <b>{p[o]}</b></div></Fragment>
+      ))}
     </div>
   );
 }
