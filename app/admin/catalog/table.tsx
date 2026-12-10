@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import type { CatalogRow } from './actions';
-import { saveProofSuggestedForModel,
+import { saveProofModeForModel,
   saveCatalogRowField,
   uploadCatalogRowImage,
   deleteCatalogRow,
@@ -562,22 +562,27 @@ export default function Table({
                     >
                       Bewaar
                     </button>
-                    <label className="inline-flex items-center gap-2 text-xs whitespace-nowrap" title="Bij leads van dit model 'Bewijs aanbevolen' tonen (aankoopfactuur of bewijs van afbetaling)">
-                      <input
-                        type="checkbox"
-                        checked={localRows.some((r) => r.model === modelName && r.proof_suggested)}
+                    <label className="inline-flex items-center gap-2 text-xs whitespace-nowrap" title="Bewijs van eigendom (aankoopfactuur of bewijs van afbetaling) bij leads van dit model">
+                      Bewijs van eigendom
+                      <select
+                        className="border rounded px-2 py-1 text-xs"
+                        value={localRows.find((r) => r.model === modelName && r.proof_mode && r.proof_mode !== 'off')?.proof_mode ?? 'off'}
                         onChange={async (e) => {
-                          const value = e.target.checked;
-                          setLocalRows((prev) => prev.map((r) => (r.model === modelName && r.category === category ? { ...r, proof_suggested: value } : r)));
+                          const value = e.target.value as 'off' | 'suggest' | 'auto';
+                          const before = localRows;
+                          setLocalRows((prev) => prev.map((r) => (r.model === modelName && r.category === category ? { ...r, proof_mode: value } : r)));
                           try {
-                            await saveProofSuggestedForModel({ category, model: modelName, value });
+                            await saveProofModeForModel({ category, model: modelName, value });
                           } catch (err: any) {
-                            setLocalRows((prev) => prev.map((r) => (r.model === modelName && r.category === category ? { ...r, proof_suggested: !value } : r)));
+                            setLocalRows(before);
                             alert(err?.message || 'Opslaan mislukt');
                           }
                         }}
-                      />
-                      Bewijs voorstellen
+                      >
+                        <option value="off">Niet</option>
+                        <option value="suggest">Voorstellen</option>
+                        <option value="auto">Automatisch vragen</option>
+                      </select>
                     </label>
                   </div>
                 </div>

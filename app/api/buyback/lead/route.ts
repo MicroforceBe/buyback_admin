@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { verifyLeadPrice, LeadPriceError } from '@/lib/verifyLeadPrice';
 import { createClient } from '@supabase/supabase-js';
 import { sendStatusMail } from '@/app/api/buyback/email/sendStatusMail';
+import { autoRequestProofForNewLead } from '@/lib/leadProof';
 import { leadAllowed, isTestLead } from '@/lib/leadRateLimit';
 
 export const runtime = 'nodejs';
@@ -268,6 +269,17 @@ export async function POST(req: Request) {
       err: mailErr?.message || String(mailErr),
       order_code,
     });
+  }
+
+  // === Bewijs van eigendom: automatisch vragen als het model daarop staat (na de bevestigingsmail) ===
+  if (data?.id) {
+    const proof = await autoRequestProofForNewLead(String(data.id), {
+      email: (data?.email ?? email ?? null) as string | null,
+      first_name, order_code, language,
+      model, variant: variant || null, capacity_gb,
+      final_price_cents: quote.final_price_cents, final_price_with_voucher_cents, wants_voucher,
+    });
+    if (proof !== 'skipped') console.info('[ADMIN][LEAD][PROOF]', { order_code, proof });
   }
 
   // Response pas NA de mail
