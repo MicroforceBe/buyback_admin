@@ -178,6 +178,11 @@
 .tag[data-kind=proof-requested],.tag[data-kind=proof-advised]{background:#fdf1d8;color:#7a5205}
 .tag[data-kind=proof-received]{background:#fde8dc;color:#8a3410;font-weight:600}
 .tag[data-kind=proof-rejected]{background:#fde2e2;color:#9b1c1c}
+.tag[data-kind=sku-ok]{background:#e3f4ea;color:#14593a;font-weight:600}
+.skuOk{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:10px;padding:10px 12px;border:1px solid #bfe3cc;border-radius:10px;background:#f0faf4;font-size:13px;color:#14593a}
+.skuOk code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:var(--ink);user-select:all}
+.skuOk button{border:0;background:none;color:#0a6fae;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:5px}
+.skuOk button:focus-visible{outline:2px solid #0a6fae}
 .tag[data-kind=proof-approved]{background:#e3f4ea;color:#14593a}
 .proof{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px}
 .proof[data-proof=received]{border-color:#f0b48f;background:#fffaf6}
