@@ -25,6 +25,7 @@ const CANCEL_REASONS = [
   'Toestel elders verkocht',
   'Dubbele aanvraag',
   'Toestel nog vergrendeld of onder beheer',
+  'Klant kan geen bewijs van eigendom voorleggen',
   'Toestel gestolen of geblokkeerd',
   'Verkeerd toestel of model opgegeven',
   'Klant niet bereikbaar',
@@ -35,7 +36,8 @@ const OTHER = 'Andere reden';
 
 export default function LeadStatusForm(p: Props) {
   const [status, setStatus] = useState(p.currentStatus);
-  const [reason, setReason] = useState(p.cancelReason ?? '');
+  // Vanuit "Afgekeurd, geen bewijs van eigendom" staat die reden al klaar.
+  const [reason, setReason] = useState(p.cancelReason ?? (p.currentStatus === 'check_failed_ownership' ? 'Klant kan geen bewijs van eigendom voorleggen' : ''));
   const issues = getLeadStatusIssues(status, p.savedFields);
   const messageId = `lead-status-message-${p.id}`;
   function showDeviceFields(nextStatus: string) {
