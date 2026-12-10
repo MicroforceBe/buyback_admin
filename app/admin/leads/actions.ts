@@ -733,7 +733,8 @@ export async function updateLeadInlineAction(formData: FormData) {
   const statusRaw = String(formData.get("status") ?? "").trim();
 
   const cancelReasonRaw = (formData.get("cancel_reason") as string | null) ?? "";
-  const cancelReason = cancelReasonRaw.trim() || null;
+  const cancelOther = String(formData.get("cancel_reason_other") ?? "").trim().slice(0, 200);
+  const cancelReason = cancelReasonRaw.trim() === "Andere reden" ? (cancelOther ? `Andere reden: ${cancelOther}` : null) : cancelReasonRaw.trim() || null;
 
   if (statusRaw) {
     if (!isAllowedStatus(statusRaw)) {
