@@ -104,6 +104,17 @@ export type ShopInfo = {
 };
 
 /** Winkelkaart met adres, uren en groene knop Route (Google Maps). */
+// Winkel met alleen naam en openingsuren, zonder routeknop (Olivier 10/12: toestel ophalen na afkeuring).
+export function shopInfoCard(shop: ShopInfo, lang: MailLang): string {
+  if (!shop?.name) return "";
+  const hours = formatHours(shop.opening_hours, lang);
+  const label = lang === "fr" ? "Heures d’ouverture" : lang === "en" ? "Opening hours" : "Openingsuren";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #dde5ec;border-radius:14px;"><tr><td style="padding:16px 18px;">` +
+    `<div style="font-size:16px;font-weight:bold;color:#0b1f33;">${escapeHtml(shop.name)}</div>` +
+    (hours ? `<div style="font-size:13px;color:#4a5b6b;margin-top:8px;">${label}</div><div style="font-size:14px;color:#4a5b6b;line-height:1.6;">${escapeHtml(hours).split(" · ").join("<br>")}</div>` : "") +
+    `</td></tr></table>`;
+}
+
 export function shopCard(shop: ShopInfo, lang: MailLang): string {
   if (!shop?.name) return "";
   const address = [shop.address1, [shop.zip, shop.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
