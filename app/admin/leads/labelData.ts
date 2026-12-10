@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { leadLabelLocalIssues,leadPartsWarning,type LeadLabelFields } from '@/lib/leadLabelValidation';
 export async function getLeadLabelReadiness(leads:LeadLabelFields[]){
  await requireAccess('leads','read',false);
- const codes=[...new Set(leads.flatMap(lead=>[lead.sku??'',...(lead.used_parts_skus??[])]).map(code=>code.trim()).filter(code=>code&&code!=='-'))];
+ const codes=[...new Set(leads.flatMap(lead=>[lead.sku??'',...(lead.used_parts_skus??[])]).map(code=>code.trim()).filter(code=>code&&code!=='-'&&/^[A-Za-z0-9._-]{1,64}$/.test(code)))]; // 10/12: omschrijvingen met spaties of aanhalingstekens (bv. 14") braken de ERP-opzoeking voor de hele lijst
  const articles=new Map<string,{sku:string;missing_from_erp:boolean;vat_margin:boolean;refurbished_product:boolean}>();let failed=false;
  for(let offset=0;offset<codes.length;offset+=200){
   try { const {data,error}=await supabaseAdmin.from('erp_articles').select('sku,missing_from_erp,vat_margin,refurbished_product').in('sku',codes.slice(offset,offset+200));
