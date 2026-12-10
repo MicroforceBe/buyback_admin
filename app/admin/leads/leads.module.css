@@ -200,3 +200,18 @@
 .storeProof form{display:grid;gap:6px;margin-top:6px}
 .storeProof label{display:flex;gap:8px;align-items:flex-start;color:var(--ink);font-size:13px}
 .storeProof button{justify-self:start}
+
+/* Boekhouding (Olivier 10/12): gegevens samen, uitgelijnd en kopieerbaar */
+.books{margin-top:16px;border:1px solid #e8d77a;background:#fffbe6;border-radius:12px;padding:12px 14px}
+.booksHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.booksHead h4{margin:0;font-size:13px;font-weight:600;color:var(--ink)}
+.booksCopyAll{font-size:12px;font-weight:600;color:#0a6fae;background:none;border:0;cursor:pointer;padding:4px 6px;border-radius:6px}
+.booksCopyAll:hover,.booksCopy:hover{background:#fff3b0}
+.booksCopyAll:focus-visible,.booksCopy:focus-visible{outline:2px solid #0a6fae;outline-offset:1px}
+.booksList{margin:0;display:grid;gap:4px}
+.booksRow{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:8px}
+.booksRow dt{font-size:12px;color:var(--ink3)}
+.booksRow dd{margin:0;display:flex;align-items:center;gap:6px;min-width:0}
+.booksValue{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:var(--ink);overflow-wrap:anywhere;user-select:all}
+.booksCopy{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;background:none;color:#4a5b6b;cursor:pointer;border-radius:6px}
+@media (max-width:640px){.booksRow{grid-template-columns:1fr}}
