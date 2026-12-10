@@ -1,6 +1,6 @@
 // app/api/buyback/email/sendStatusMail.ts
 import { Resend } from "resend";
-import { customerMailFrom } from "@/lib/email/sender";
+import { customerMailFrom, maskEmail } from "@/lib/email/sender";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { renderStatusEmail } from "@/lib/email/templates";
 
@@ -674,7 +674,7 @@ export async function sendStatusMail(input: Input) {
   });
 
   console.info("[MAIL][sendStatusMail] send start", {
-    to: input.to,
+    to: maskEmail(input.to),
     from: cfg.email_from,
     order_code: input.order_code,
   });
@@ -699,7 +699,7 @@ export async function sendStatusMail(input: Input) {
 
     console.info("[MAIL][sendStatusMail] send ok:", {
       id: (res as any)?.id,
-      to: input.to,
+      to: maskEmail(input.to),
     });
     return res;
   } catch (err: any) {
