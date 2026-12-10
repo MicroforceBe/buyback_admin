@@ -33,6 +33,7 @@ export type BuybackStatus =
   | "check_passed"
   | "check_failed_technical"
   | "check_failed_grading"
+  | "check_failed_ownership"
   | "done"
   | "cancelled";
 

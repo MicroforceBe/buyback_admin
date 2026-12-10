@@ -233,6 +233,12 @@ function buildNextStepsBlock(input: EmailBlocksInput): string | undefined {
   We nemen contact met je op om de verdere afhandeling te bespreken.
 </p>`.trim();
 
+    case "check_failed_ownership":
+      return `
+<p>
+  Je kon geen <strong>bewijs van eigendom</strong> voorleggen. Zonder dat bewijs kunnen we het toestel niet aankopen.
+</p>`.trim();
+
     case "check_failed_grading":
       return `
 <p>

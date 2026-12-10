@@ -43,6 +43,7 @@ type Status =
   | "check_passed"
   | "check_failed_technical"
   | "check_failed_grading"
+  | "check_failed_ownership"
   | "done"
   | "cancelled";
 
@@ -66,6 +67,7 @@ const STATUS_OPTIONS: { value: Status; label: string }[] = [
     value: "check_failed_grading",
     label: "Afgekeurd, gradering",
   },
+  { value: "check_failed_ownership", label: "Afgekeurd, geen bewijs van eigendom" },
   { value: "done", label: "Afgewerkt" },
   { value: "cancelled", label: "Geannuleerd" },
 ];
@@ -181,6 +183,7 @@ const NOTICES: Record<string, { tone: "ok" | "error"; text: string }> = {
   proof_approved: { tone: "ok", text: "Bewijs goedgekeurd en de verkoper heeft een mail gekregen. De lead kan naar Goedgekeurd en Afgewerkt." },
   proof_rejected: { tone: "ok", text: "Bewijs afgekeurd. De verkoper kreeg een mail met de reden en een nieuwe uploadlink." },
   proof_required: { tone: "error", text: "Deze lead kan pas naar Goedgekeurd of Afgewerkt als het bewijs van eigendom goedgekeurd is." },
+  no_proof_not_requested: { tone: "error", text: "Afkeuren zonder bewijs kan alleen als er een bewijs gevraagd is dat niet goedgekeurd is." },
   proof_device_not_received: { tone: "error", text: "Bewijs nog niet goedgekeurd: het toestel is nog niet binnen." },
   proof_serial_missing: { tone: "error", text: "Bewijs nog niet goedgekeurd: vul eerst het serienummer of IMEI van het toestel in." },
   proof_store_incomplete: { tone: "error", text: "Kies welk bewijs getoond werd, vink aan dat serienummer of IMEI overeenkomt en dat de verkoper de verklaring bevestigde." },
@@ -201,7 +204,7 @@ const STAGES: { key: StageKey; label: string; hint: string; statuses: Status[] }
 // Afgewerkt (= uitbetaald) staat niet meer in de lijst of de pijplijn (Olivier 9/12), alleen via het statusfilter.
 const DONE_STAGE = { key: "done" as StageKey, label: "Afgewerkt", statuses: ["done"] as Status[] };
 const SIDE_STAGES: { key: StageKey; label: string; statuses: Status[] }[] = [
-  { key: "failed", label: "Afgekeurd", statuses: ["check_failed_technical", "check_failed_grading"] },
+  { key: "failed", label: "Afgekeurd", statuses: ["check_failed_technical", "check_failed_grading", "check_failed_ownership"] },
   { key: "cancelled", label: "Geannuleerd", statuses: ["cancelled"] },
 ];
 const stageOf = (s: Status | null | undefined): StageKey =>
@@ -416,8 +419,13 @@ export default async function LeadsPage({
       sku?: string | null;
       imei_sn?: string | null;
       delivery_method?: "ship" | "dropoff" | null;
+      proof_status?: string | null;
     }
   ): Transition[] {
+    // Olivier 10/12: afkeuren zonder bewijs van eigendom kan zodra het toestel binnen is,
+    // ook vanuit Goedgekeurd, zolang een gevraagd bewijs niet goedgekeurd is.
+    const proofOpen = !!f.proof_status && f.proof_status !== "approved";
+    const noProof: Transition = { value: "check_failed_ownership", label: "Afgekeurd, geen bewijs van eigendom", ok: proofOpen, reason: "Alleen als er een bewijs gevraagd is dat niet goedgekeurd is" };
     const hasCust = Boolean((f.customer_number ?? "").trim());
     const hasSKU = Boolean((f.sku ?? "").trim());
     const hasIMEI = Boolean((f.imei_sn ?? "").trim());
@@ -607,10 +615,12 @@ export default async function LeadsPage({
             ok: hasIMEI,
             reason: "IMEI/SN vereist",
           },
+          noProof,
         ];
 
       case "check_failed_technical":
       case "check_failed_grading":
+      case "check_failed_ownership":
         return [
           {
             value: "check_passed",
@@ -618,6 +628,7 @@ export default async function LeadsPage({
             ok: hasSKU && hasIMEI,
             reason: "SKU + IMEI/SN vereist",
           },
+          ...(curr === "check_failed_ownership" ? [] : [noProof]),
           {
             value: "cancelled",
             label: "Geannuleerd",
@@ -632,6 +643,7 @@ export default async function LeadsPage({
             label: "Afgewerkt",
             ok: true,
           },
+          noProof,
         ];
 
       case "done":
@@ -1092,6 +1104,7 @@ export default async function LeadsPage({
                 sku: lead.sku,
                 imei_sn: lead.imei_sn,
                 delivery_method: lead.delivery_method,
+                proof_status: lead.proof_status ?? null,
               }).filter((t) => t.ok || ["check_passed", "check_failed_technical", "check_failed_grading"].includes(t.value));
           const trackingHref = lead.tracking_url || fallbackTrackingUrl(lead.tracking_code);
           let labelHref: string | null = null;
@@ -1102,7 +1115,7 @@ export default async function LeadsPage({
           }
           const canEditStatusBase = canWriteLeads && !isFinal && trans.length > 0;
           const saveDisabled = !canEditStatusBase || (curr === "check_passed" && !canFinalizeLeads);
-          const shippingVisible = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received", "check_passed", "check_failed_technical", "check_failed_grading", "done"].includes(curr);
+          const shippingVisible = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received", "check_passed", "check_failed_technical", "check_failed_grading", "check_failed_ownership", "done"].includes(curr);
           const canResync = lead.delivery_method === "ship" && ["label_created", "reminder_1_ship", "reminder_2_ship", "reminder_3_ship", "shipment_received"].includes(curr) && !lead.tracking_code && !lead.tracking_url && !lead.label_pdf_url;
           const via = channelLabel(lead.channel);
           const history = Array.isArray(lead.status_history) ? lead.status_history.filter(Boolean) : [];
@@ -1111,7 +1124,7 @@ export default async function LeadsPage({
           const proof = lead.proof_status ?? null;
           const proofAdvised = !proof && !isFinal && proofSuggested.has(String(lead.model ?? "").trim().toLowerCase());
           const proofBlocks = !!proof && proof !== "approved";
-          const proofApproveBlock = !["received_store", "shipment_received", "check_failed_technical", "check_failed_grading"].includes(String(curr))
+          const proofApproveBlock = !["received_store", "shipment_received", "check_failed_technical", "check_failed_grading", "check_failed_ownership"].includes(String(curr))
             ? "Goedkeuren kan pas als het toestel binnen is."
             : !(lead.imei_sn ?? "").trim() ? "Goedkeuren kan pas als het serienummer of IMEI van het toestel ingevuld is." : null;
           const proofFiles = Array.isArray(lead.proof_files) ? lead.proof_files : [];
@@ -1308,6 +1321,19 @@ export default async function LeadsPage({
                           </form>
                         </details>
                       </div>
+                    )}
+                    {canWriteLeads && proof && proof !== "approved" && ["received_store", "shipment_received", "check_passed", "check_failed_technical", "check_failed_grading"].includes(String(curr)) && (
+                      <details className={styles.storeProof}>
+                        <summary>Klant kan geen bewijs voorleggen</summary>
+                        <form action={updateLeadInlineAction}>
+                          <input type="hidden" name="id" value={lead.id} />
+                          <input type="hidden" name="change_type" value="status" />
+                          <input type="hidden" name="previous_status" value={curr} />
+                          <input type="hidden" name="status" value="check_failed_ownership" />
+                          <p className={styles.proofTip}>De lead gaat naar "Afgekeurd, geen bewijs van eigendom". De klant krijgt een mail dat we het toestel niet aankopen{lead.delivery_method === "ship" ? " en dat we het terugsturen" : " en dat hij het in de winkel kan ophalen"}.</p>
+                          <button type="submit" className="bb-btn">Lead afkeuren en klant mailen</button>
+                        </form>
+                      </details>
                     )}
                   </div>
 

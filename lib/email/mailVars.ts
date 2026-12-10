@@ -219,6 +219,11 @@ export function templateKeys(status: string, deliveryMethod?: string | null): st
     const d = deliveryMethod === "ship" ? "new_ship" : deliveryMethod === "dropoff" || deliveryMethod === "store" ? "new_dropoff" : null;
     return d ? [d, "new"] : ["new"];
   }
+  // Olivier 10/12: geen bewijs van eigendom → ophalen in de winkel of terugsturen.
+  if (status === "check_failed_ownership") {
+    const d = deliveryMethod === "ship" ? "check_failed_ownership_ship" : "check_failed_ownership_dropoff";
+    return [d, status];
+  }
   return [status];
 }
 
