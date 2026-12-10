@@ -962,7 +962,8 @@ export default async function LeadsPage({
           ))}
         </ol>
         <div className={styles.side}>
-          {SIDE_STAGES.map((st) => (
+          {/* Geannuleerd = afgehandeld, niet in de pijplijn (Olivier 10/12). Blijft vindbaar via het statusfilter. */}
+          {SIDE_STAGES.filter((st) => st.key !== "cancelled").map((st) => (
             <Link key={st.key} href={pipeHref({ stage: st.key })} className={styles.sideLink} data-stage={st.key} aria-current={stageDef?.key === st.key ? "page" : undefined}>
               {st.label} <strong>{stageCount[st.key] ?? 0}</strong>
             </Link>
