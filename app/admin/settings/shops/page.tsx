@@ -4,6 +4,7 @@ import ShopsSettingsClient from '@/app/settings/shops/ShopsSettingsClient';
 import { redirect } from 'next/navigation';
 import { getCurrentAdminUser } from '@/lib/getCurrentAdminUser';
 import { hasPermission } from '@/lib/adminPermissions';
+import st from '../settings.module.css';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,19 +34,15 @@ export default async function Page() {
   }
 
   return (
-    <div className="p-4 space-y-2">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold mb-2">Shops</h1>
-        {!canWrite && (
-          <span className="text-xs text-gray-500">
-            Je hebt alleen leesrechten; wijzigen is uitgeschakeld.
-          </span>
-        )}
+    <section className={st.card}>
+      <div className={st.cardHead}>
+        <div>
+          <h2>Winkels</h2>
+          <p>Naam, adres en openingsuren. Die staan in de buyback-mails en op de verkoopsite.</p>
+        </div>
       </div>
-
-      {/* canEdit bepaalt in de client of inputs / opslaan actief zijn */}
+      {!canWrite && <p className={st.readonly}>Je kan de winkels bekijken, maar niet wijzigen.</p>}
       <ShopsSettingsClient canEdit={canWrite} />
-    </div>
+    </section>
   );
 }
-
