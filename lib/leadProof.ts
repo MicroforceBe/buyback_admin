@@ -166,3 +166,28 @@ export async function sendProofReviewMail(lead: ProofMailLead, key: 'proof_rejec
   });
   if (res.error || !res.data?.id) throw new Error('De mail kon niet verstuurd worden.');
 }
+
+// Automatisch bewijs vragen bij een nieuwe aanvraag als het model op 'auto' staat (Olivier 10/12).
+// Fouten blokkeren de aanvraag niet: het team kan het bewijs altijd nog manueel vragen.
+export async function autoRequestProofForNewLead(leadId: string, lead: ProofMailLead): Promise<'sent' | 'skipped' | 'failed'> {
+  try {
+    if (!lead.model || !lead.email) return 'skipped';
+    const { data: rows } = await supabaseAdmin.from('buyback_catalog').select('proof_mode').eq('model', lead.model).eq('proof_mode', 'auto').limit(1);
+    if (!rows?.length) return 'skipped';
+    const token = newProofToken();
+    const now = new Date().toISOString();
+    const { data: cur } = await supabaseAdmin.from('buyback_leads').select('status_history, proof_status').eq('id', leadId).maybeSingle();
+    if (cur?.proof_status) return 'skipped';
+    const hist = Array.isArray(cur?.status_history) ? cur!.status_history : [];
+    const { error } = await supabaseAdmin.from('buyback_leads').update({
+      proof_status: 'requested', proof_token: token, proof_requested_at: now, proof_requested_by: 'automatisch (model)',
+      status_history: [...hist, { type: 'proof', at: now, to: 'requested', by: 'automatisch (model)' }],
+    }).eq('id', leadId);
+    if (error) throw new Error(error.message);
+    await sendProofRequestMail(lead, token);
+    return 'sent';
+  } catch (e) {
+    console.error('[ADMIN][LEAD][PROOF] auto request failed', { leadId, err: e instanceof Error ? e.message : String(e) });
+    return 'failed';
+  }
+}

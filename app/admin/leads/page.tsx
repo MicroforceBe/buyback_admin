@@ -882,7 +882,7 @@ export default async function LeadsPage({
     .select("status,created_at,final_price_cents,final_price_with_voucher_cents,wants_voucher")
     .limit(10000);
   // Modellen waarvoor bewijs van eigendom voorgesteld wordt (instelling per model in de catalogus).
-  const { data: proofModels } = await supabaseAdmin.from("buyback_catalog").select("model").eq("proof_suggested", true);
+  const { data: proofModels } = await supabaseAdmin.from("buyback_catalog").select("model").eq("proof_mode", "suggest");
   const proofSuggested = new Set((proofModels ?? []).map((m: any) => String(m.model).trim().toLowerCase()));
 
   const stageCount: Record<string, number> = {};
