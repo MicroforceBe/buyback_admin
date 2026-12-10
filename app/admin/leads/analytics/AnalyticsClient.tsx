@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Instrument_Sans } from "next/font/google";
-import { Bar, BarChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Row } from "./page";
 import s from "./analytics.module.css";
 
@@ -20,6 +20,8 @@ const C = {
   failed: "#f47230",
   cancelled: "#6a4ce2",
 };
+// Vergelijken: vaste volgorde, nooit herkleurd (eerste vier slots van het gevalideerde palet).
+const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600"];
 const HEAT = ["#eef4fa", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
 
 /* ---------- datums in Brussel ---------- */
@@ -182,6 +184,9 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: "n", dir: -1 });
   const [showAll, setShowAll] = useState(false);
   const [showTrendTable, setShowTrendTable] = useState(false);
+  const [vsDim, setVsDim] = useState<Dim>("method");
+  const [vsSel, setVsSel] = useState<string[] | null>(null);
+  const [vsMetric, setVsMetric] = useState<"n" | "done" | "value">("n");
 
   // Keuzes uit de link lezen (één keer) en daarna bijhouden, zodat je een weergave kan delen.
   useEffect(() => {
@@ -397,6 +402,40 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
     return [...map.entries()].sort((a, b) => (b[1].received + b[1].approved + b[1].done) - (a[1].received + a[1].approved + a[1].done));
   }, [filtered, range]);
 
+  /* ---------- vergelijken: tot 4 waarden van één dimensie naast elkaar ---------- */
+  const vs = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of cur) { const k = dimValue(r, vsDim, channelLabels); counts.set(k, (counts.get(k) ?? 0) + 1); }
+    const all = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const sel = (vsSel ?? all.slice(0, 4)).filter((k) => all.includes(k)).slice(0, 4);
+    const b = bucketList(range.from, range.to, range.gran);
+    const series = b.map((k) => {
+      const row: Record<string, number | string> = { label: bucketLabel(k, range.gran), key: k };
+      sel.forEach((v) => { row[v] = 0; });
+      return row;
+    });
+    const idx = new Map(b.map((k, i) => [k, i]));
+    const groups = new Map<string, Row[]>(sel.map((v) => [v, []]));
+    for (const r of cur) {
+      const v = dimValue(r, vsDim, channelLabels);
+      if (!groups.has(v)) continue;
+      groups.get(v)!.push(r);
+      const i = idx.get(bucketOf(dayKey(r.created), range.gran));
+      if (i == null) continue;
+      const add = vsMetric === "n" ? 1 : r.status === "done" ? (vsMetric === "done" ? 1 : Math.round(r.value / 100)) : 0;
+      series[i][v] = (series[i][v] as number) + add;
+    }
+    const prevGroups = new Map<string, Row[]>(sel.map((v) => [v, []]));
+    for (const r of prev) { const v = dimValue(r, vsDim, channelLabels); if (prevGroups.has(v)) prevGroups.get(v)!.push(r); }
+    const stats = sel.map((v) => ({ v, m: metrics(groups.get(v) ?? []), pm: range.cmp ? metrics(prevGroups.get(v) ?? []) : null }));
+    return { all, sel, series, stats };
+  }, [cur, prev, vsDim, vsSel, vsMetric, range, channelLabels]);
+  function toggleVs(v: string) {
+    const curSel = vs.sel;
+    if (curSel.includes(v)) setVsSel(curSel.filter((x) => x !== v));
+    else if (curSel.length < 4) setVsSel([...curSel, v]);
+  }
+
   /* ---------- export ---------- */
   function exportCsv() {
     const head = [DIMS.find((d) => d.key === dim)!.label, "Aanvragen", "Vorige periode", "Toestel binnen", "Afgewerkt", "Conversie", "Inkoopwaarde (EUR)", "Gemiddelde prijs (EUR)", "Geannuleerd"];
@@ -594,6 +633,86 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
           </div>
         </section>
       </div>
+
+      {/* ---------- vergelijken ---------- */}
+      <section className={s.card}>
+        <div className={s.cardHead}>
+          <h2>Vergelijken per {DIMS.find((d) => d.key === vsDim)!.label.toLowerCase()}</h2>
+          <div className={s.segment} role="group" aria-label="Vergelijken per">
+            {DIMS.map((d) => <button key={d.key} type="button" aria-pressed={vsDim === d.key} onClick={() => { setVsDim(d.key); setVsSel(null); }}>{d.label}</button>)}
+          </div>
+        </div>
+        <div className={s.pickRow} role="group" aria-label="Kies tot vier waarden">
+          {vs.all.slice(0, 30).map((v) => {
+            const i = vs.sel.indexOf(v);
+            return (
+              <button key={v} type="button" className={s.pick} aria-pressed={i >= 0} disabled={i < 0 && vs.sel.length >= 4} onClick={() => toggleVs(v)}>
+                {i >= 0 && <i style={{ background: SERIES[i] }} />}{v}
+              </button>
+            );
+          })}
+        </div>
+        <p className={s.note}>Kies tot vier waarden. Standaard staan de vier grootste aangeduid.</p>
+        {vs.sel.length > 0 ? (
+          <>
+            <div className={s.cardHead}>
+              <Legend items={vs.sel.map((v, i) => ({ c: SERIES[i], l: v }))} />
+              <div className={s.segment} role="group" aria-label="Maat">
+                {([["n", "Aanvragen"], ["done", "Afgewerkt"], ["value", "Inkoopwaarde"]] as const).map(([k, l]) => (
+                  <button key={k} type="button" aria-pressed={vsMetric === k} onClick={() => setVsMetric(k)}>{l}</button>
+                ))}
+              </div>
+            </div>
+            <div className={s.chart} style={{ height: 280 }}>
+              <ResponsiveContainer>
+                <LineChart data={vs.series} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#e9eef2" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: "#dce4eb" }} tick={{ fontSize: 12, fill: "#6f8293" }} interval="preserveStartEnd" minTickGap={16} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: "#6f8293" }} width={48} tickFormatter={(v) => (vsMetric === "value" ? `€${nf.format(v)}` : nf.format(v))} />
+                  <Tooltip content={<VsTip sel={vs.sel} metric={vsMetric} />} />
+                  {vs.sel.map((v, i) => <Line key={v} dataKey={v} stroke={SERIES[i]} strokeWidth={2} dot={false} activeDot={{ r: 4, stroke: "#fff", strokeWidth: 2 }} isAnimationActive={false} />)}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <div className={s.tableWrap}>
+              <table className={s.table}>
+                <thead>
+                  <tr><th />{vs.stats.map((x, i) => <th key={x.v} className={s.num}><span className={s.vsHead}><i style={{ background: SERIES[i] }} />{x.v}</span></th>)}</tr>
+                </thead>
+                <tbody>
+                  {([
+                    ["Aanvragen", (q: Metrics) => q.n, (v: number | null) => nf.format(v ?? 0), false, false],
+                    ["Toestel binnen", (q: Metrics) => q.received, (v: number | null) => nf.format(v ?? 0), false, false],
+                    ["Afgewerkt", (q: Metrics) => q.done, (v: number | null) => nf.format(v ?? 0), false, false],
+                    ["Conversie", (q: Metrics) => q.conv, pct, true, false],
+                    ["Inkoopwaarde", (q: Metrics) => q.value, (v: number | null) => euro(v ?? 0), false, false],
+                    ["Gemiddelde prijs", (q: Metrics) => q.avg, (v: number | null) => (v == null ? "–" : euro(v)), false, false],
+                    ["Geannuleerd", (q: Metrics) => q.cancelRate, pct, true, true],
+                    ["Aanvraag → binnen", (q: Metrics) => q.tReceive, days, false, true],
+                    ["Binnen → afgewerkt", (q: Metrics) => q.tFinish, days, false, true],
+                  ] as [string, (q: Metrics) => number | null, (v: number | null) => string, boolean, boolean][]).map(([label, get, fmt, rate, lower]) => {
+                    const vals = vs.stats.map((x) => get(x.m));
+                    const nums = vals.filter((v): v is number => v != null);
+                    const best = nums.length > 1 ? (lower ? Math.min(...nums) : Math.max(...nums)) : null;
+                    return (
+                      <tr key={label}>
+                        <td>{label}</td>
+                        {vs.stats.map((x, i) => (
+                          <td key={x.v} className={s.num}>
+                            <span className={vals[i] != null && vals[i] === best ? s.best : undefined}>{fmt(vals[i])}</span>
+                            {x.pm && <span className={s.vsDelta}><Delta cur={vals[i]} prev={get(x.pm)} rate={rate} lowerIsBetter={lower} /></span>}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className={s.note}>Vetgedrukt = beste waarde van de gekozen kolommen. De pijltjes vergelijken elke kolom met {compare === "year" ? "dezelfde periode vorig jaar" : "de vorige periode"}.</p>
+          </>
+        ) : <p className={s.empty}>Kies minstens één waarde.</p>}
+      </section>
 
       {/* ---------- uitsplitsing ---------- */}
       <section className={s.card}>
@@ -822,6 +941,17 @@ function OutcomeTip({ active, payload }: any) {
       {(["done", "open", "failed", "cancelled"] as Outcome[]).map((o) => (
         <Fragment key={o}><div><i style={{ background: C[o] }} />{OUTCOME_LABEL[o]} <b>{p[o]}</b></div></Fragment>
       ))}
+    </div>
+  );
+}
+
+function VsTip({ active, payload, sel, metric }: any) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className={s.tip}>
+      <strong>{p.label}</strong>
+      {(sel as string[]).map((v, i) => <div key={v}><i style={{ background: SERIES[i] }} />{v} <b>{metric === "value" ? `€ ${nf.format(p[v] ?? 0)}` : nf.format(p[v] ?? 0)}</b></div>)}
     </div>
   );
 }
