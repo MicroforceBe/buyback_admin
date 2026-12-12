@@ -182,21 +182,21 @@ export function payoutTexts(p: PayoutInput, lang: MailLang) {
   return {
     nl: {
       payout_label: "Uitbetaling: overschrijving",
-      payout_promise: `staat ${p.price} binnen 48 uur na ontvangst en goedkeuring op je rekening`,
+      payout_promise: `wordt ${p.price} binnen de 48 uur na ontvangst en goedkeuring naar jouw bank doorgestuurd`,
       payout_detail: `We storten ${p.price}${iban ? ` op je rekening ${iban}` : " op je rekening"}. Het geld wordt binnen de 48 uur naar jouw bank doorgestuurd.`,
       payout_done: `Je betaling van ${p.price} is geboekt en wordt binnen de 48 uur naar jouw bank doorgestuurd.`,
       step4: "Uitbetaling",
     },
     fr: {
       payout_label: "Paiement : virement",
-      payout_promise: `${p.price} est sur votre compte dans les 48 heures après réception et approbation`,
+      payout_promise: `${p.price} sera transmis à votre banque dans les 48 heures après réception et approbation`,
       payout_detail: `Nous versons ${p.price}${iban ? ` sur votre compte ${iban}` : " sur votre compte"}. L’argent sera transmis à votre banque dans les 48 heures.`,
       payout_done: `Votre paiement de ${p.price} est enregistré et sera transmis à votre banque dans les 48 heures.`,
       step4: "Paiement",
     },
     en: {
       payout_label: "Payout: bank transfer",
-      payout_promise: `${p.price} is in your account within 48 hours of receipt and approval`,
+      payout_promise: `${p.price} will be sent to your bank within 48 hours of receipt and approval`,
       payout_detail: `We transfer ${p.price}${iban ? ` to your account ${iban}` : " to your account"}. The money will be sent to your bank within 48 hours.`,
       payout_done: `Your payment of ${p.price} has been booked and will be sent to your bank within 48 hours.`,
       step4: "Payout",
