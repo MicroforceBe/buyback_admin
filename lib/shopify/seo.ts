@@ -1,6 +1,6 @@
 // SEO helpers for product pages (pure): text checks on the description, suggested SEO title and
 // meta description, and the description a new draft takes over from a product of the same model.
-import { CONDITION, modelOf, starsOf } from '@/lib/shopify/enrich';
+import { CONDITION, isNewInBox, modelOf, starsOf } from '@/lib/shopify/enrich';
 
 export const SEO_TITLE_MAX = 60;
 /** Products with this tag are skipped by TinySEO's automatic metadata templates: our tool manages their SEO texts. */
@@ -55,7 +55,7 @@ export const isBlankDescription = (html: string | null | undefined) => !textOf(h
 
 /** The product name for SEO: without "Refurbished", stars and the trailing "M" code. */
 export function seoName(title: string): string {
-  return title.replace(/\brefurbished\b/gi, ' ').replace(/\b\d\s*\*/g, ' ').replace(/\s+M\s*$/, ' ').replace(/\s+/g, ' ').trim()
+  return title.replace(/\(\s*nieuw\s*\)\s*$/i, ' ').replace(/\brefurbished\b/gi, ' ').replace(/\b\d\s*\*/g, ' ').replace(/\s+M\s*$/, ' ').replace(/\s+/g, ' ').trim()
     .replace(/\s+M$/, '').trim();
 }
 
@@ -78,6 +78,12 @@ const cutAtWord = (s: string, max: number) => {
  */
 export function suggestSeoTitle(title: string, refurbished: boolean, extras: string[] = []): string {
   const name = seoName(title);
+  // A new device in its box (title "(Nieuw)") is never called refurbished, even with the refurbished flag.
+  if (refurbished && isNewInBox(title)) {
+    const sets = [extras.join(' '), extras.slice(0, 1).join(' '), ''].filter((x, i, all) => i === all.length - 1 || (x && x !== all[i - 1]));
+    const options = sets.flatMap(x => { const base = x ? `${name} ${x}` : name; return [`${base} – Nieuw | ${BRAND}`, `${base} – Nieuw`, `${base} | ${BRAND}`, base]; });
+    return options.find(o => o.length <= SEO_TITLE_MAX) ?? cutAtWord(name, SEO_TITLE_MAX);
+  }
   const cond = conditionLabel(title);
   const plain = refurbished ? `Refurbished ${name}` : name;
   const options: string[] = [];
@@ -126,6 +132,16 @@ export function suggestSeoDescription(title: string, refurbished: boolean, warra
   const stars = starsOf(title);
   const w = warranty?.trim() ? `${warranty.trim()} garantie` : 'garantie';
   const withSpecs = extras.length ? ` met ${extras.join(' en ')}` : '';
+  // New in its box: the facts the shop states on the product card (new device, new battery), no refurbished battery promise.
+  if (refurbished && isNewInBox(title)) {
+    // "nieuwe batterij" only for devices with a battery (not for an iMac or Mac mini).
+    const battery = batteryPhrases(title).length > 0;
+    const leads = battery
+      ? [`Op zoek naar een nieuwe ${name}${withSpecs}? Nieuw toestel met nieuwe batterij en ${w}.`, `Nieuwe ${name}${withSpecs}, nieuwe batterij en ${w}.`, `Nieuwe ${name}, ${w}.`]
+      : [`Op zoek naar een nieuwe ${name}${withSpecs}? Nieuw toestel met ${w}.`, `Nieuwe ${name}${withSpecs}, ${w}.`, `Nieuwe ${name}, ${w}.`];
+    for (const lead of leads) for (const tail of [...PICKUP, '']) { const t = tail ? `${lead} ${tail}` : lead; if (t.length <= SEO_DESCRIPTION_MAX) return t; }
+    return cutAtWord(`Nieuwe ${name} bij ${BRAND} met ${w}.`, SEO_DESCRIPTION_MAX);
+  }
   if (!refurbished) {
     const lead = `Koop ${name}${withSpecs} bij ${BRAND} met garantie.`;
     for (const tail of [...PICKUP, '']) { const t = tail ? `${lead} ${tail}` : lead; if (t.length <= SEO_DESCRIPTION_MAX) return t; }
@@ -179,6 +195,8 @@ export function conditionMentions(text: string): Set<string> {
 
 /** The SEO text names a condition that does not match the stars in the product title. */
 export function seoConditionMismatch(title: string, seoTitle: string, seoDescription: string): boolean {
+  // A new device: any refurbished grade ("5*", "als nieuw", …) or the word "refurbished" is wrong.
+  if (isNewInBox(title)) return conditionMentions(`${seoTitle} ${seoDescription}`).size > 0 || /\brefurbished\b/i.test(`${seoTitle} ${seoDescription}`);
   const stars = starsOf(title);
   if (!stars || !CONDITION[stars]) return false;
   const mentioned = conditionMentions(`${seoTitle} ${seoDescription}`);

@@ -1,6 +1,6 @@
 // Catalogue health report for the Shopify shop (pure): finds products with weak photos, missing
 // categories, missing or wrong properties and inconsistent tags, and proposes safe fixes.
-import { CONDITION, goodImage, starsOf } from '@/lib/shopify/enrich';
+import { conditionOf, goodImage, starsOf } from '@/lib/shopify/enrich';
 import { modelOf } from '@/lib/shopify/enrich';
 import { suggestCategoryTags, titleKey } from '@/lib/shopify/plan';
 import { altIsWeak, altText, descriptionAltMissingCount, EMPTY_DESCRIPTION_WORDS, emptyImageCount, hasClaims, hasCssAsText, hasEmptyImage, hasPlaceholder, namePlaceholderCount, scriptCount, hasH1, isBlankDescription, SEO_SKIP_TAG, seoConditionMismatch, seoIsRaw, mentionsOtherModel, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, SHORT_DESCRIPTION_WORDS, suggestSeoDescription, suggestSeoTitle, textHash, wordCount } from '@/lib/shopify/seo';
@@ -241,10 +241,13 @@ export function analyseCatalog(products: CatalogProduct[], managed: Map<string, 
       if (s) fixes.push({ kind: 'category', tags: s.tags, fromSku: s.fromSku, removeEmptyTag: emptyTag });
     }
     // Properties: condition follows the stars in the title
+    // ("(Nieuw)" calls for "Nieuw"; the stars and "Nieuw" are compared exactly, so "5* Als Nieuw" never passes for a new device.)
     const stars = starsOf(p.title);
-    if (stars && CONDITION[stars]) {
-      if (!p.condition) { list.push('no_condition'); fixes.push({ kind: 'condition', value: CONDITION[stars] }); }
-      else if (!p.condition.trim().startsWith(`${stars}*`)) { list.push('wrong_condition'); fixes.push({ kind: 'condition', value: CONDITION[stars] }); }
+    const wanted = conditionOf(p.title);
+    if (wanted) {
+      const ok = stars ? p.condition?.trim().startsWith(`${stars}*`) : p.condition?.trim() === wanted;
+      if (!p.condition) { list.push('no_condition'); fixes.push({ kind: 'condition', value: wanted }); }
+      else if (!ok) { list.push('wrong_condition'); fixes.push({ kind: 'condition', value: wanted }); }
     }
     // Refurbished products show their colour through the Color Swatch (custom.color_swatch).
     if (p.refurbished && !p.colour) list.push('no_colour');
