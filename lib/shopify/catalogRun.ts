@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { APP_SCOPES, CATALOG_DESCRIPTION_SOURCE, CATALOG_PRODUCT, FILE_UPDATE, CATALOG_PRODUCT_UPDATE, createShopifyClient, METAFIELDS_SET, shopifyConfig, TAGS_ADD, TAGS_REMOVE, type ShopifyClient } from '@/lib/shopify/client';
 import { analyseCatalog, CATALOG_BULK_QUERY, parseCatalog, type CatalogIssue, type Fix, type ManagedSeo } from '@/lib/shopify/catalog';
-import { CONDITION, modelOf, starsOf } from '@/lib/shopify/enrich';
+import { conditionOf, modelOf, starsOf } from '@/lib/shopify/enrich';
 import { applyClean, applyDescriptionAlts, cleanUndoHtml } from '@/lib/shopify/textClean';
 import { altIsWeak, altText, demoteH1, descriptionAltMissingCount, DEMOTED_H1_ATTR, hasH1, isBlankDescription, isUnsafeDescription, mentionsOtherModel, emptyImageCount, namePlaceholderCount, scriptCount, restoreH1, SEO_SKIP_TAG, SHORT_DESCRIPTION_WORDS, wordCount } from '@/lib/shopify/seo';
 
@@ -131,8 +131,8 @@ export async function applyCatalogFixes(input: { reportId: string; productIds: s
       else if (product.title !== issue.title) reason = 'titel gewijzigd sinds het rapport';
       else if (fix.kind === 'condition') {
         const stars = starsOf(product.title);
-        if (!stars || CONDITION[stars] !== fix.value) reason = 'sterren in de titel komen niet meer overeen';
-        else if (product.condition?.value?.trim().startsWith(`${stars}*`)) reason = 'al in orde';
+        if (conditionOf(product.title) !== fix.value) reason = 'sterren in de titel komen niet meer overeen';
+        else if (stars ? product.condition?.value?.trim().startsWith(`${stars}*`) : product.condition?.value?.trim() === fix.value) reason = 'al in orde';
       } else if (fix.kind === 'heading') {
         if (!hasH1(product.descriptionHtml)) reason = 'beschrijving heeft geen H1-kop meer';
       } else if (fix.kind === 'alt_photo') {

@@ -64,6 +64,8 @@ export function pickImages(title: string, refs: Reference[]): { files: { origina
 }
 
 export const CONDITION: Record<string, string> = { '5': '5* Als Nieuw', '4': '4* Zeer Goed', '3': '3* Goed' };
+/** ERP condition of a new device in its box (staat 6). Never confused with "5* Als Nieuw" (refurbished). */
+export const NEW_CONDITION = 'Nieuw';
 
 const EXCLUDED_NAMESPACES = ['judgeme', 'global', 'reviews', 'mm-google-shopping'];
 const EXCLUDED = new Set([
@@ -144,6 +146,21 @@ export function starsOf(title: string): string | null {
   return all.length ? all[all.length - 1][1] : null;
 }
 
+/**
+ * A new device in its box: the title ends in "(Nieuw)" and has no stars (Olivier, 14/12). "5* Als Nieuw"
+ * and words like "nieuwe batterij" never count: only the literal "(Nieuw)" at the end of the title.
+ */
+export function isNewInBox(title: string): boolean {
+  return !starsOf(title) && /\(\s*nieuw\s*\)\s*$/i.test(title);
+}
+
+/** The condition (magento.conditie) a title calls for: "5* Als Nieuw" … "3* Goed" from the stars, "Nieuw" for "(Nieuw)"; else null. */
+export function conditionOf(title: string): string | null {
+  const stars = starsOf(title);
+  if (stars) return CONDITION[stars] ?? null;
+  return isNewInBox(title) ? NEW_CONDITION : null;
+}
+
 /** Capacities in a title, normalised: "16GB 512SSD" -> {16gb, 512gb}; "1TB SSD" / "1TBSSD" -> {1tb}. */
 export function capacitiesOf(title: string): string {
   const s = title.toLowerCase().replace(/tb\s*ssd/g, 'tb').replace(/(\d+)\s*ssd/g, '$1gb');
@@ -221,7 +238,8 @@ export function enrichMetafields(title: string, refs: Reference[]): { metafields
   const set = (m: MetafieldValue, from: string) => { if (!out.has(id(m))) { out.set(id(m), { namespace: m.namespace, key: m.key, type: m.type, value: m.value }); sources[id(m)] = from; } };
 
   const stars = starsOf(title);
-  if (stars && CONDITION[stars]) set({ namespace: 'magento', key: 'conditie', type: 'single_line_text_field', value: CONDITION[stars] }, 'titel');
+  const condition = conditionOf(title);
+  if (condition) set({ namespace: 'magento', key: 'conditie', type: 'single_line_text_field', value: condition }, 'titel');
 
   const capacities = capacitiesOf(title);
   const model = modelOf(title);
