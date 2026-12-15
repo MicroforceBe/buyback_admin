@@ -111,3 +111,11 @@ test('optional reception battery is omitted entirely; zero remains a known print
  for(const battery of [undefined,''])assert.ok(!m.renderProductLabel({sku:'TEST-123',title:'Laptop',battery,omitEmptyBattery:true,vatMargin:true}).includes('>Battery<'));
  for(const battery of ['0','85','100']){const html=m.renderProductLabel({sku:'TEST-123',title:'Device',battery,omitEmptyBattery:true,vatMargin:true});assert.ok(html.includes('>Battery<'));assert.ok(html.includes(battery+'%'));}
 });
+test('extra SN from the reception appears on the label footer only when filled and different',async()=>{
+ const {namespace:m}=await helper();
+ const withExtra=m.renderProductLabel({sku:'215000040978',title:'iPad Air',serial:'D575973P43',extraSerial:' 351818470351354 ',vatMargin:true});
+ assert.ok(withExtra.includes('<strong>SN</strong> · 351818470351354'));assert.ok(withExtra.includes('Margin VAT'));
+ assert.ok(!m.renderProductLabel({sku:'1',title:'T',serial:'ABC',vatMargin:true}).includes('label-extra"'));
+ assert.ok(!m.renderProductLabel({sku:'1',title:'T',serial:'ABC',extraSerial:'ABC',vatMargin:true}).includes('label-extra"'));
+ assert.ok(m.renderProductLabel({sku:'1',title:'T',serial:'ABC',extraSerial:'<b>',vatMargin:true}).includes('&lt;b&gt;'));
+});

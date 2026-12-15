@@ -63,7 +63,7 @@ export default async function ErpLabelsPage({
   if (article) {
     try {
       if (fromRefurb) { const issue = receptionBatteryLabelIssue(battery, article.title, source?.description); if (issue) throw new Error(issue); }
-      labelHtml = renderProductLabel({sku:article.sku,title:article.title,serial:imei,battery,grade:manualGrade,omitEmptyBattery:fromRefurb,vatMargin:article.vat_margin}); }
+      labelHtml = renderProductLabel({sku:article.sku,title:article.title,serial:imei,extraSerial:fromRefurb && source && !('error' in source) ? source.extraSn : '',battery,grade:manualGrade,omitEmptyBattery:fromRefurb,vatMargin:article.vat_margin}); }
     catch(error){ labelError = error instanceof Error ? error.message : 'Het label kon niet worden opgebouwd.'; }
   }
 
