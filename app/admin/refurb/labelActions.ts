@@ -14,7 +14,7 @@ export async function prepareReceptionLabel(itemId: string): Promise<{ok:true;ht
   const batteryIssue = receptionBatteryLabelIssue(source.battery, article.title, source.description);
   if (batteryIssue) return {ok:false,message:batteryIssue};
   try{
-    return {ok:true,html:renderProductLabel({sku:article.sku,title:article.title,serial:source.imei,battery:source.battery,omitEmptyBattery:true,vatMargin:article.vat_margin})};
+    return {ok:true,html:renderProductLabel({sku:article.sku,title:article.title,serial:source.imei,extraSerial:source.extraSn,battery:source.battery,omitEmptyBattery:true,vatMargin:article.vat_margin})};
   }catch(error){
     return {ok:false,message:error instanceof Error?error.message:'Het productlabel kon niet worden opgebouwd.'};
   }

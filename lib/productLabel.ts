@@ -1,6 +1,6 @@
 import JsBarcode from 'jsbarcode';
 
-export type ProductLabel = { sku: string; title: string | null; serial?: string; battery?: string; grade?: string; omitEmptyBattery?: boolean; vatMargin: boolean | null };
+export type ProductLabel = { sku: string; title: string | null; serial?: string; extraSerial?: string; battery?: string; grade?: string; omitEmptyBattery?: boolean; vatMargin: boolean | null };
 export const labelSize = { width: 89, height: 36, dpi: 300, barcodeWidth: 64, quietModules: 10 } as const;
 // Keep a 1 mm page reserve against driver/pixel rounding and 2.5 mm inside
 // the artwork. Flow content at the exact roll size can paginate a blank label.
@@ -14,7 +14,9 @@ export const labelStyles = `
 .label-caption{font-size:6.3pt;line-height:2.5mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .label-caption strong{font-weight:700}
 .label-barcode{display:block;max-width:none;flex:none}
-.label-footer{font-size:5.3pt;line-height:2mm;border-top:.15mm solid #000;padding-top:.2mm}
+.label-footer{font-size:5.3pt;line-height:2mm;border-top:.15mm solid #000;padding-top:.2mm;display:flex;justify-content:space-between;gap:2mm;white-space:nowrap;overflow:hidden}
+.label-extra{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.label-extra strong{font-weight:700}
 .label-side{min-height:0;border-left:.15mm solid #000;padding-left:1.5mm;padding-right:1.5mm;padding-bottom:1mm;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
 .label-brand{font-size:4.7pt;font-weight:800;letter-spacing:.04mm;line-height:3mm;white-space:nowrap}
 .label-side-caption{font-size:5.5pt;line-height:2.5mm}
@@ -62,11 +64,13 @@ export function titleGrade(title: string | null) {
 }
 export function renderProductLabel(data: ProductLabel) {
   const sku=data.sku.trim(),serial=data.serial?.trim() ?? '';
+  const extraRaw=data.extraSerial?.trim() ?? '';
+  const extra=extraRaw && extraRaw!==serial ? extraRaw : '';
   if(!sku)throw new Error('Een SKU is nodig om het label te printen.');
   const grade=(data.grade?.trim() || titleGrade(data.title) || '—').replace(/^GRADE\s+/i,'');
   const battery=data.battery?.trim() ?? '';
   if(battery && (!/^\d{1,3}$/.test(battery) || Number(battery)>100))throw new Error('Batterij moet een geheel percentage van 0 tot 100 zijn.');
   const vat=data.vatMargin===true?'Margin VAT':data.vatMargin===false?'Normal VAT':'BTW-regeling onbekend';
-  return `<div class="label-sheet"><article class="label-card" aria-label="Productlabel"><div class="label-main"><div class="label-model">${escapeLabelText(data.title?.trim() || sku)}</div><div class="label-line"><div class="label-caption"><strong>SKU</strong> · ${escapeLabelText(sku)}</div>${barcodeMarkup(sku)}</div><div class="label-line"><div class="label-caption"><strong>IMEI / SN</strong> · ${escapeLabelText(serial || '—')}</div>${barcodeMarkup(serial)}</div><div class="label-footer">${escapeLabelText(vat)}</div></div><div class="label-side"><div class="label-brand">MICROFORCE</div><div><div class="label-side-caption">Grade</div><div class="label-side-value">${escapeLabelText(grade)}</div></div>${battery || !data.omitEmptyBattery ? `<div><div class="label-side-caption">Battery</div><div class="label-side-value">${escapeLabelText(battery?battery+'%':'—')}</div></div>` : ''}${ceMarkSvg}</div></article></div>`;
+  return `<div class="label-sheet"><article class="label-card" aria-label="Productlabel"><div class="label-main"><div class="label-model">${escapeLabelText(data.title?.trim() || sku)}</div><div class="label-line"><div class="label-caption"><strong>SKU</strong> · ${escapeLabelText(sku)}</div>${barcodeMarkup(sku)}</div><div class="label-line"><div class="label-caption"><strong>IMEI / SN</strong> · ${escapeLabelText(serial || '—')}</div>${barcodeMarkup(serial)}</div><div class="label-footer"><span>${escapeLabelText(vat)}</span>${extra ? `<span class="label-extra"><strong>SN</strong> · ${escapeLabelText(extra)}</span>` : ''}</div></div><div class="label-side"><div class="label-brand">MICROFORCE</div><div><div class="label-side-caption">Grade</div><div class="label-side-value">${escapeLabelText(grade)}</div></div>${battery || !data.omitEmptyBattery ? `<div><div class="label-side-caption">Battery</div><div class="label-side-value">${escapeLabelText(battery?battery+'%':'—')}</div></div>` : ''}${ceMarkSvg}</div></article></div>`;
 }
 
