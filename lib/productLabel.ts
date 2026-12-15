@@ -14,7 +14,7 @@ export const labelStyles = `
 .label-caption{font-size:6.3pt;line-height:2.5mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .label-caption strong{font-weight:700}
 .label-barcode{display:block;max-width:none;flex:none}
-.label-footer{font-size:5.3pt;line-height:2mm;border-top:.15mm solid #000;padding-top:.2mm;display:flex;justify-content:space-between;gap:2mm;white-space:nowrap;overflow:hidden}
+.label-footer{font-size:5.3pt;line-height:2mm;border-top:.15mm solid #000;padding-top:.2mm;display:flex;justify-content:space-between;gap:2mm;white-space:nowrap}
 .label-extra{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .label-extra strong{font-weight:700}
 .label-side{min-height:0;border-left:.15mm solid #000;padding-left:1.5mm;padding-right:1.5mm;padding-bottom:1mm;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
