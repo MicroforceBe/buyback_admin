@@ -111,3 +111,7 @@ test('optional reception battery is omitted entirely; zero remains a known print
  for(const battery of [undefined,''])assert.ok(!m.renderProductLabel({sku:'TEST-123',title:'Laptop',battery,omitEmptyBattery:true,vatMargin:true}).includes('>Battery<'));
  for(const battery of ['0','85','100']){const html=m.renderProductLabel({sku:'TEST-123',title:'Device',battery,omitEmptyBattery:true,vatMargin:true});assert.ok(html.includes('>Battery<'));assert.ok(html.includes(battery+'%'));}
 });
+test('reception label prints the extra SN instead of IMEI/SN when it is filled',()=>{
+ const src=fs.readFileSync(new URL('app/admin/erp/labels/refurbSource.ts',root),'utf8');
+ assert.match(src,/imei:item\.manual_sn\?\.trim\(\) \|\| item\.imei_sn\?\.trim\(\) \|\| ''/);
+});

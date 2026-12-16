@@ -11,6 +11,6 @@ export async function getRefurbLabelSource(itemId: string) {
   const {data:options,error:statusError} = await supabaseAdmin.from('refurb_status_options').select('value,label');
   if (statusError || !canPrintRefurbLabel(item.refurb_status, options ?? [])) return { error: 'Een verpakkingslabel is alleen beschikbaar bij Finished, Ready to book of Booked. Vernieuw de receptie als de status net gewijzigd is.' } as const;
   if (!item.sku?.trim()) return { error: 'Vul eerst een bestaande ERP-SKU in bij het receptieartikel en sla die op.' } as const;
-  return { item, battery:item.battery_percentage == null ? '' : String(item.battery_percentage), description:item.description, sku:item.sku.trim(), imei:item.imei_sn?.trim() || item.manual_sn?.trim() || '' } as const;
+  return { item, battery:item.battery_percentage == null ? '' : String(item.battery_percentage), description:item.description, sku:item.sku.trim(), imei:item.manual_sn?.trim() || item.imei_sn?.trim() || '' } as const;
 }
 
