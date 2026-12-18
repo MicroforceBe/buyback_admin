@@ -152,7 +152,7 @@ export type Plan = {
   unmatched: { erpOnly: UnmatchedSku[]; shopifyOnly: UnmatchedSku[]; shopifyOnlyArchived: UnmatchedSku[]; duplicate: UnmatchedSku[] };
   /** Desired state of the ERP-only SKUs, for creating them as draft products. */
   newCandidates: DesiredState[];
-  productUpdates: { id: string; title?: string; vendor?: string; productType?: string; status?: ProductStatus }[];
+  productUpdates: { id: string; title?: string; vendor?: string; productType?: string; status?: ProductStatus; seo?: { title: string; description: string } }[];
   variantUpdates: { productId: string; variants: { id: string; price?: string; compareAtPrice?: string | null; taxable?: boolean; inventoryPolicy?: 'DENY' }[] }[];
   inventory: { inventoryItemId: string; locationId: string; quantity: number }[];
   metafields: { ownerId: string; namespace: string; key: string; type: string; value: string }[];

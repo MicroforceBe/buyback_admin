@@ -182,6 +182,11 @@ export const REFERENCE_METAFIELDS = `query ReferenceMetafields($ids: [ID!]!) {
   nodes(ids: $ids) { ... on Product { id descriptionHtml metafields(first: 100) { nodes { namespace key type value } } media(first: 20) { nodes { ... on MediaImage { image { url width height altText } } } } } }
 }`;
 
+// A product whose ERP title changed: its SEO texts and every metafield, to follow the new title (retitle.ts).
+export const RETITLE_PRODUCTS = `query RetitleProducts($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Product { id seo { title description } metafields(first: 100) { nodes { namespace key type value } } } }
+}`;
+
 // ---------- catalogue report fixes ----------
 // media(first: 250): a product holds at most 250 media in Shopify, so one page is the whole gallery.
 export const CATALOG_PRODUCT = `query CatalogProduct($id: ID!) {
