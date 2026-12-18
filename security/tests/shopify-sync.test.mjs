@@ -10,7 +10,7 @@ const read = p => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8'
 async function loadModules(db = null) {
   const context = vm.createContext({ console, Date, Number, Object, Error, String, Array, RegExp, Set, Map, Math, Promise, JSON, URL, URLSearchParams, setTimeout });
   const modules = new Map();
-  const internal = { '@/lib/shopify/enrich': 'lib/shopify/enrich.ts', '@/lib/shopify/seo': 'lib/shopify/seo.ts', '@/lib/shopify/publish': 'lib/shopify/publish.ts', '@/lib/shopify/plan': 'lib/shopify/plan.ts', '@/lib/shopify/state': 'lib/shopify/state.ts', '@/lib/shopify/pending': 'lib/shopify/pending.ts', '@/lib/shopify/client': 'lib/shopify/client.ts', '@/lib/shopify/sync': 'lib/shopify/sync.ts', '@/lib/shopify/redirects': 'lib/shopify/redirects.ts', '@/lib/shopify/redirectTarget': 'lib/shopify/redirectTarget.ts', '@/lib/marketing/merchantFeed': 'lib/marketing/merchantFeed.ts' };
+  const internal = { '@/lib/shopify/enrich': 'lib/shopify/enrich.ts', '@/lib/shopify/seo': 'lib/shopify/seo.ts', '@/lib/shopify/retitle': 'lib/shopify/retitle.ts', '@/lib/shopify/publish': 'lib/shopify/publish.ts', '@/lib/shopify/plan': 'lib/shopify/plan.ts', '@/lib/shopify/state': 'lib/shopify/state.ts', '@/lib/shopify/pending': 'lib/shopify/pending.ts', '@/lib/shopify/client': 'lib/shopify/client.ts', '@/lib/shopify/sync': 'lib/shopify/sync.ts', '@/lib/shopify/redirects': 'lib/shopify/redirects.ts', '@/lib/shopify/redirectTarget': 'lib/shopify/redirectTarget.ts', '@/lib/marketing/merchantFeed': 'lib/marketing/merchantFeed.ts' };
   let n = 0;
   async function load(path) {
     if (modules.has(path)) return modules.get(path);
@@ -27,7 +27,7 @@ async function loadModules(db = null) {
     return m;
   }
   const ns = async p => (await load(p)).namespace;
-  return { plan: await ns('lib/shopify/plan.ts'), state: await ns('lib/shopify/state.ts'), pending: await ns('lib/shopify/pending.ts'), client: await ns('lib/shopify/client.ts'), sync: db ? await ns('lib/shopify/sync.ts') : null };
+  return { retitle: await ns('lib/shopify/retitle.ts'), plan: await ns('lib/shopify/plan.ts'), state: await ns('lib/shopify/state.ts'), pending: await ns('lib/shopify/pending.ts'), client: await ns('lib/shopify/client.ts'), sync: db ? await ns('lib/shopify/sync.ts') : null };
 }
 
 const csvRow = (over = {}) => ({
@@ -1267,4 +1267,31 @@ test('Galaxy S, Z and Note: "5G" in the title does not make another model; the A
   assert.equal(e.modelOf('Samsung Galaxy Z Flip6 5G 256GB Blue Refurbished 4*'), e.modelOf('Samsung Galaxy Z Flip6 256GB Mint Refurbished 4*'));
   assert.notEqual(e.modelOf('Samsung Galaxy A15 5G 128GB Black Refurbished 4*'), e.modelOf('Samsung Galaxy A15 128GB Black Refurbished 4*'));
   assert.notEqual(e.modelOf('Samsung Galaxy S25 Ultra 5G 256GB Titanium Gray Refurb 5* M'), e.modelOf('Samsung Galaxy S25 128GB Blueblack Refurbished 5* M'));
+});
+
+test('a corrected ERP title updates the properties and SEO texts derived from the old title', async () => {
+  const { retitle: r } = await loadModules();
+  assert.deepEqual(plain(r.changedSegment('Apple Watch Series 9 Alu 45mm Midnight GPS Refurb 4* M', 'Apple Watch Series 9 Alu 41mm Midnight GPS Refurb 4* M')), { from: '45mm', to: '41mm' });
+  assert.equal(r.changedSegment('iPad Pro 13" 2024 Wifi', 'iPad Pro 7 13" 2024 256 GB Wifi')?.from ?? null, '13" 2024');
+  assert.equal(r.replaceSegment('Refurbished iPad Air 8 11" 2026 M4 128GB Green – Zeer Goed', { from: 'Green', to: 'Blue' }), 'Refurbished iPad Air 8 11" 2026 M4 128GB Blue – Zeer Goed');
+  // Already the new words: unchanged (no "Sage Green Green").
+  assert.equal(r.replaceSegment('iPhone 17 512GB Sage Green', { from: 'Sage', to: 'Sage Green' }), 'iPhone 17 512GB Sage Green');
+  // Whole words only: "45mm" never inside "145mm".
+  assert.equal(r.replaceSegment('145mm en 45mm', { from: '45mm', to: '41mm' }), '145mm en 41mm');
+  const seo = r.retitleSeo({ oldTitle: 'Apple Watch Series 9 Alu 45mm Midnight GPS Refurb 4* M', newTitle: 'Apple Watch Series 9 Alu 41mm Midnight GPS Refurb 4* M', refurbished: true, warranty: '12 maanden',
+    seo: { title: 'Refurbished Apple Watch Series 9 Alu 45mm Midnight GPS', description: 'Op zoek naar een refurbished Apple Watch Series 9 Alu 45mm Midnight GPS Refurb?' } });
+  assert.ok(seo && seo.title.includes('41mm') && !seo.title.includes('45mm') && seo.description.includes('41mm'));
+  assert.equal(r.retitleSeo({ oldTitle: 'A 1', newTitle: 'A 1', refurbished: true, warranty: null, seo: { title: 'x', description: 'y' } }), null);
+
+  const mf = (key, value) => ({ namespace: 'magento', key, type: 'single_line_text_field', value });
+  const refs = [
+    { sku: '216000040813', title: 'Apple Watch Series 9 Alu 45mm Starlight GPS Refurb 4* M', lead: 6, metafields: [mf('display_diagonal', '45mm'), mf('modelwatch', 'Series 9')] },
+    { sku: '216000040900', title: 'Apple Watch Series 9 Alu 41mm Starlight GPS Refurb 4* M', lead: 6, metafields: [mf('display_diagonal', '41 mm'), mf('modelwatch', 'Series 9')] },
+  ];
+  const run = current => plain(r.retitleMetafields({ oldTitle: 'Apple Watch Series 9 Alu 45mm Midnight GPS Refurb 4* M', newTitle: 'Apple Watch Series 9 Alu 41mm Midnight GPS Refurb 4* M', current, refs, erpFields: new Set() }));
+  const out = run([mf('display_diagonal', '45mm'), mf('modelwatch', 'Series 9')]);
+  // The wrong size is corrected; an empty field (here the condition) is filled.
+  assert.deepEqual(out.map(o => [o.field.key, o.oldValue, o.field.value]), [['conditie', null, '4* Zeer Goed'], ['display_diagonal', '45mm', '41 mm']]);
+  // A value changed by hand stays.
+  assert.deepEqual(run([mf('display_diagonal', '44 mm (handmatig)'), mf('modelwatch', 'Series 9'), mf('conditie', '4* Zeer Goed')]), []);
 });

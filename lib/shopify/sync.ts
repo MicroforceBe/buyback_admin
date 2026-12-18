@@ -3,13 +3,14 @@ import 'server-only';
 // and in live mode write them in batches. Modes: off (nothing), shadow (record only), live (write).
 import { randomUUID } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { createShopifyClient, shopifyConfig, ShopifyError, INVENTORY_SET, METAFIELDS_DELETE, METAFIELDS_SET, PRODUCT_CREATE, PRODUCT_UPDATE, REFERENCE_METAFIELDS, TAGS_ADD, TAGS_REMOVE, VARIANTS_UPDATE, type ShopifyClient } from '@/lib/shopify/client';
+import { createShopifyClient, shopifyConfig, ShopifyError, INVENTORY_SET, METAFIELDS_DELETE, METAFIELDS_SET, PRODUCT_CREATE, PRODUCT_UPDATE, REFERENCE_METAFIELDS, RETITLE_PRODUCTS, TAGS_ADD, TAGS_REMOVE, VARIANTS_UPDATE, type ShopifyClient } from '@/lib/shopify/client';
 import { enrichMetafields, photoCandidates, pickImages, starsOf, type MetafieldValue, type RefImage } from '@/lib/shopify/enrich';
 import { BULK_VARIANTS_QUERY, parseBulkVariants } from '@/lib/shopify/state';
 import { computePending, MAX_AGE_DAYS, PENDING_METAFIELD, type Fulfilled, type PendingResult } from '@/lib/shopify/pending';
 import { pickDescription, SEO_SKIP_TAG, suggestSeoDescription, suggestSeoTitle } from '@/lib/shopify/seo';
+import { retitleMetafields, retitleSeo } from '@/lib/shopify/retitle';
 import { channelCounts, channelPublications, erpMatchedProducts, failedProducts, plannedPublications, publishActiveOnExtraChannels, publishActiveOnOnlineStore, publishCounts, publishNewProduct, type ChannelIds } from '@/lib/shopify/publish';
-import { addBatteryTags, addStoreLists, chunk, desiredFromRow, metafieldId, STORE_METAFIELD, duplicateTitles, isRefurbished, MAX_UNLIST_PER_RUN, REFURBISHED_METAFIELD, NO_DESCRIPTION_TAG, planCreates, planDeactivateMissing, planMissing, planSync, rankSimilar, type CurrentState, type DesiredState, type Plan, type ProductSetInput } from '@/lib/shopify/plan';
+import { addBatteryTags, addStoreLists, chunk, desiredFromRow, metafieldId, STORE_METAFIELD, duplicateTitles, isRefurbished, MAX_UNLIST_PER_RUN, REFURBISHED_METAFIELD, NO_DESCRIPTION_TAG, planCreates, planDeactivateMissing, planMissing, planSync, rankSimilar, CATEGORY_REVIEW_TAG, type CurrentState, type DesiredState, type Plan, type ProductSetInput } from '@/lib/shopify/plan';
 import { hasRedirectScope, redirectArchived, redirectProduct } from '@/lib/shopify/redirects';
 
 export type SyncMode = 'off' | 'shadow' | 'live';
@@ -25,6 +26,8 @@ const MAX_CREATES_PER_RUN = 50;
 const MAX_NEW_CANDIDATES = 200;
 // Most similar existing products whose properties are read for a new draft.
 const MAX_REFERENCES = 15;
+// Title corrections handled per run (each reads the product and its references).
+const MAX_RETITLES_PER_RUN = 10;
 const REFERENCE_BATCH = 5;
 const ARCHIVE_MISSING_AFTER_HOURS = 24;
 // An active product without any SKU in the ERP goes to draft after this delay (a single incomplete import does no harm).
@@ -401,6 +404,51 @@ export async function runShopifySync(input: { trigger: 'cron' | 'manual'; actor:
         for (const c of creates) plan.changes.push({ sku: c.sku, scope: 'product', field: CREATE_FIELD, oldValue: null, newValue: `${c.input.title} — ${c.categoryFrom ? `categorie zoals ${c.categoryFrom}: ${c.input.tags.filter(t => t.startsWith('cat_')).join(', ')}` : 'geen categorie gevonden'} — ${enrichedCount.get(c.sku) ?? 0} eigenschappen ingevuld — ${imageCount.get(c.sku) ?? 0} foto's — ${descriptionFrom.has(c.sku) ? `beschrijving zoals ${descriptionFrom.get(c.sku)}` : 'geen beschrijving'}`.slice(0, 1000) });
         counts.newWithoutCategory = creates.filter(c => !c.categoryFrom).length;
       }
+    }
+
+    // ERP title corrected on an existing article (45mm -> 41mm, Green -> Blue): the properties and SEO texts the sync
+    // derived from the old title follow, where they are still the tool's (Olivier, 18/12). Marked for a check.
+    const retitled = plan.productUpdates.filter(u => u.title !== undefined && !plan.conflictedProducts.includes(u.id)).slice(0, MAX_RETITLES_PER_RUN);
+    if (retitled.length) {
+      const products = state.variants.map(v => ({ sku: v.sku, title: v.title, productId: v.productId }));
+      const cache = new Map<string, { metafields: MetafieldValue[]; seo: { title: string | null; description: string | null } }>();
+      const fetch = async (ids: string[]) => {
+        for (const part of chunk(ids.filter(id => !cache.has(id)), REFERENCE_BATCH)) {
+          const { nodes } = await client.graphql<{ nodes: ({ id: string; seo?: { title: string | null; description: string | null } | null; metafields: { nodes: MetafieldValue[] } } | null)[] }>(RETITLE_PRODUCTS, { ids: part });
+          for (const n of nodes) if (n?.id) cache.set(n.id, { metafields: n.metafields.nodes, seo: n.seo ?? { title: null, description: null } });
+        }
+      };
+      let count = 0;
+      for (const u of retitled) {
+        const v = state.variants.find(x => x.productId === u.id);
+        if (!v || !v.sku) continue;
+        const d = desired.find(x => x.sku === v.sku);
+        const ranked = rankSimilar(v.sku, u.title!, products).slice(0, MAX_REFERENCES);
+        const old = rankSimilar(v.sku, v.title, products).slice(0, MAX_REFERENCES);
+        const picked = [...new Map([...ranked, ...old].map(r => [r.productId, r])).values()];
+        await fetch([u.id, ...picked.map(r => r.productId)]);
+        const own = cache.get(u.id);
+        if (!own) continue;
+        const refs = picked.map(r => ({ sku: r.sku, title: r.title, lead: r.lead, metafields: cache.get(r.productId)?.metafields ?? [] }));
+        const fields = retitleMetafields({ oldTitle: v.title, newTitle: u.title!, current: own.metafields, refs, erpFields: new Set(Object.keys(d?.metafields ?? {})) });
+        const value = (k: string) => own.metafields.find(m => `${m.namespace}.${m.key}` === k)?.value ?? null;
+        const refurb = isRefurbished(d?.metafields[REFURBISHED_METAFIELD] ?? v.metafields[REFURBISHED_METAFIELD], u.title!);
+        const seo = retitleSeo({ oldTitle: v.title, newTitle: u.title!, refurbished: refurb, warranty: value('magento.garantie'), seo: own.seo });
+        for (const f of fields) {
+          plan.metafields.push({ ownerId: u.id, ...f.field });
+          plan.changes.push({ sku: v.sku, scope: 'metafield', field: `${f.field.namespace}.${f.field.key}`, oldValue: f.oldValue, newValue: f.field.value });
+        }
+        if (seo) {
+          u.seo = seo;
+          plan.changes.push({ sku: v.sku, scope: 'product', field: 'seo', oldValue: `${own.seo.title ?? ''} | ${own.seo.description ?? ''}`.slice(0, 1000), newValue: `${seo.title} | ${seo.description}`.slice(0, 1000) });
+        }
+        if ((fields.length || seo) && !v.tags.includes(CATEGORY_REVIEW_TAG)) {
+          plan.tagsAdd.push({ id: u.id, tags: [CATEGORY_REVIEW_TAG] });
+          plan.changes.push({ sku: v.sku, scope: 'product', field: 'tags', oldValue: null, newValue: `+${CATEGORY_REVIEW_TAG} (titel gewijzigd)` });
+        }
+        if (fields.length || seo) count++;
+      }
+      counts.retitled = count;
     }
 
     // Articles no longer in the ERP: tracked every run; with the setting on, their stock goes to 0
