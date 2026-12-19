@@ -3,13 +3,14 @@ import 'server-only';
 // and in live mode write them in batches. Modes: off (nothing), shadow (record only), live (write).
 import { randomUUID } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
-import { createShopifyClient, shopifyConfig, ShopifyError, INVENTORY_SET, METAFIELDS_DELETE, METAFIELDS_SET, PRODUCT_CREATE, PRODUCT_UPDATE, REFERENCE_METAFIELDS, RETITLE_PRODUCTS, TAGS_ADD, TAGS_REMOVE, VARIANTS_UPDATE, type ShopifyClient } from '@/lib/shopify/client';
+import { LAPTOP_FICHES, createShopifyClient, shopifyConfig, ShopifyError, INVENTORY_SET, METAFIELDS_DELETE, METAFIELDS_SET, PRODUCT_CREATE, PRODUCT_UPDATE, REFERENCE_METAFIELDS, RETITLE_PRODUCTS, TAGS_ADD, TAGS_REMOVE, VARIANTS_UPDATE, type ShopifyClient } from '@/lib/shopify/client';
 import { enrichMetafields, photoCandidates, pickImages, starsOf, type MetafieldValue, type RefImage } from '@/lib/shopify/enrich';
 import { BULK_VARIANTS_QUERY, parseBulkVariants } from '@/lib/shopify/state';
 import { PENDING_METAFIELD } from '@/lib/shopify/pending';
 import { pickDescription, SEO_SKIP_TAG, suggestSeoDescription, suggestSeoTitle } from '@/lib/shopify/seo';
 import { retitleMetafields, retitleSeo } from '@/lib/shopify/retitle';
 import { channelCounts, channelPublications, erpMatchedProducts, failedProducts, plannedPublications, publishActiveOnExtraChannels, publishActiveOnOnlineStore, publishCounts, publishNewProduct, type ChannelIds } from '@/lib/shopify/publish';
+import { isLaptop, laptopFallbackFields, laptopFicheHandle, NO_MODEL_FICHE_TAG } from '@/lib/shopify/laptop';
 import { addBatteryTags, addStoreLists, chunk, desiredFromRow, metafieldId, STORE_METAFIELD, duplicateTitles, isRefurbished, MAX_UNLIST_PER_RUN, REFURBISHED_METAFIELD, NO_DESCRIPTION_TAG, planCreates, planDeactivateMissing, planMissing, planSync, rankSimilar, CATEGORY_REVIEW_TAG, type CurrentState, type DesiredState, type Plan, type ProductSetInput } from '@/lib/shopify/plan';
 import { hasRedirectScope, redirectArchived, redirectProduct } from '@/lib/shopify/redirects';
 
@@ -342,6 +343,8 @@ export async function runShopifySync(input: { trigger: 'cron' | 'manual'; actor:
           const fromErp = new Set(c.input.metafields.map(m => `${m.namespace}.${m.key}`));
           const extra = metafields.filter(m => !fromErp.has(`${m.namespace}.${m.key}`));
           c.input.metafields.push(...extra);
+          // First laptop of its model: warranty, processor family and screen size, where nothing filled them (Olivier, 19/12).
+          if (isLaptop(c.input.tags)) { const fallback = laptopFallbackFields(c.input.title, c.input.metafields); c.input.metafields.push(...fallback); extra.push(...fallback); }
           enrichedCount.set(c.sku, extra.length);
           // SEO title and meta description right away, with the generator of the catalogue check (Olivier, 25/11).
           // The TinySEO skip tag keeps its nightly template from overwriting them; the catalogue check treats them as its own.
@@ -350,8 +353,26 @@ export async function runShopifySync(input: { trigger: 'cron' | 'manual'; actor:
           c.input.seo = { title: suggestSeoTitle(c.input.title, refurb), description: suggestSeoDescription(c.input.title, refurb, mfValue('magento.garantie')) };
           if (!c.input.tags.includes(SEO_SKIP_TAG)) c.input.tags.push(SEO_SKIP_TAG);
         }
+        // Laptops: a model without a fiche gets a tag, so a new model is noticed (Olivier, 19/12).
+        const ficheHandles = creates.some(c => isLaptop(c.input.tags)) ? await laptopFicheHandles(client) : null;
+        if (ficheHandles) for (const c of creates) {
+          if (isLaptop(c.input.tags) && !ficheHandles.has(laptopFicheHandle(c.input.title)) && !c.input.tags.includes(NO_MODEL_FICHE_TAG)) c.input.tags.push(NO_MODEL_FICHE_TAG);
+        }
         for (const c of creates) plan.changes.push({ sku: c.sku, scope: 'product', field: CREATE_FIELD, oldValue: null, newValue: `${c.input.title} — ${c.categoryFrom ? `categorie zoals ${c.categoryFrom}: ${c.input.tags.filter(t => t.startsWith('cat_')).join(', ')}` : 'geen categorie gevonden'} — ${enrichedCount.get(c.sku) ?? 0} eigenschappen ingevuld — ${imageCount.get(c.sku) ?? 0} foto's — ${descriptionFrom.has(c.sku) ? `beschrijving zoals ${descriptionFrom.get(c.sku)}` : 'geen beschrijving'}`.slice(0, 1000) });
         counts.newWithoutCategory = creates.filter(c => !c.categoryFrom).length;
+      }
+    }
+
+    // A laptop tagged for a missing model fiche loses the tag once the fiche exists (Olivier, 19/12).
+    const waitingForFiche = state.variants.filter(v => v.tags.includes(NO_MODEL_FICHE_TAG));
+    if (waitingForFiche.length) {
+      const handles = await laptopFicheHandles(client);
+      const done = new Set<string>();
+      if (handles) for (const v of waitingForFiche) {
+        if (done.has(v.productId) || !handles.has(laptopFicheHandle(v.title))) continue;
+        done.add(v.productId);
+        plan.tagsRemove.push({ id: v.productId, tags: [NO_MODEL_FICHE_TAG] });
+        plan.changes.push({ sku: v.sku, scope: 'product', field: 'tags', oldValue: NO_MODEL_FICHE_TAG, newValue: `-${NO_MODEL_FICHE_TAG} (modelfiche bestaat)` });
       }
     }
 
@@ -601,5 +622,22 @@ export async function runShopifySync(input: { trigger: 'cron' | 'manual'; actor:
     const message = error instanceof ShopifyError ? error.message : error instanceof Error ? error.message : 'Onbekende fout.';
     const note = writing ? ' Een deel van de wijzigingen kan al in Shopify staan; de volgende run vergelijkt opnieuw en corrigeert de rest.' : '';
     return await finish('failed', counts, (message + note).slice(0, 1000));
+  }
+}
+
+/** Handles of all laptop model fiches; null when they cannot be read (then no laptop is tagged). */
+async function laptopFicheHandles(client: ShopifyClient): Promise<Set<string> | null> {
+  try {
+    const out = new Set<string>();
+    let after: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const r: { metaobjects: { nodes: { handle: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } = await client.graphql(LAPTOP_FICHES, { after });
+      for (const n of r.metaobjects.nodes) out.add(n.handle);
+      if (!r.metaobjects.pageInfo.hasNextPage) break;
+      after = r.metaobjects.pageInfo.endCursor;
+    }
+    return out;
+  } catch {
+    return null;
   }
 }
