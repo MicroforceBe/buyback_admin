@@ -71,6 +71,8 @@ const EXCLUDED_NAMESPACES = ['judgeme', 'global', 'reviews', 'mm-google-shopping
 const EXCLUDED = new Set([
   'custom.refurbished_product', 'custom.vat_margin', 'magento.manufacturer', 'magento.tax_bebat', 'magento.tax_recupel', // synced from the ERP
   'custom.stock_per_location_1', 'magento.stock_antwerpen', 'magento.stock_gentbrugge', 'magento.stock_oudenaarde', 'custom.dealer_price',
+  // Apple Watch band colour: a reference with the same case can have another band (Nat Titanium/Black vs /Olive). Never copied.
+  'magento.smartwatchband',
 ]);
 const COLOUR = new Set(['magento.colour_of_product', 'custom.color_swatch', 'shopify.color-pattern', 'magento.smartwatchcolorcase']);
 const CAPACITY = new Set(['magento.internal_memory', 'magento.internal_storage_capacity', 'magento.solid_state_drive_capacity', 'magento.discrete_graphics_adapter_mem']);
@@ -109,10 +111,12 @@ const KNOWN_COLOURS = ['rose gold', 'space grey', 'space gray', 'space black', '
   'onyx black', 'marble grey', 'cobalt violet', 'amber yellow', 'phantom black', 'cream', 'lavender', 'mint',
   // single-word colours, so a title like "iPhone 13 128GB Blue" is recognised as coloured
   'black', 'white', 'silver', 'gold', 'blue', 'red', 'green', 'pink', 'purple', 'yellow', 'graphite', 'midnight',
-  'starlight', 'grey', 'gray', 'orange', 'coral', 'violet', 'bronze', 'titanium'];
+  'starlight', 'grey', 'gray', 'orange', 'coral', 'violet', 'bronze', 'titanium',
+  // Apple Watch band colours ("Nat Titanium/Olive"): without them the band became part of the model (Olivier, 19/12)
+  'olive', 'indigo', 'tan', 'beige', 'natural'];
 // Every word of a known colour ("space", "grey", "rose", ...): never part of a model without capacities.
 const COLOUR_WORDS = new Set(KNOWN_COLOURS.flatMap(c => c.split(' ')));
-const COLOUR_ALIASES: Record<string, string> = { sg: 'space grey', sb: 'space black', sl: 'silver', gd: 'gold', spacegrey: 'space grey', 'space-grey': 'space grey' };
+const COLOUR_ALIASES: Record<string, string> = { sg: 'space grey', sb: 'space black', sl: 'silver', gd: 'gold', spacegrey: 'space grey', 'space-grey': 'space grey', nat: 'natural', titan: 'titanium' };
 
 // Computers: a title with two capacities is "werkgeheugen + SSD" ("16GB 1TB SSD", "8GB 256SSD").
 const COMPUTER = /\b(macbook|imac|mac\s*mini|mac\s*studio|laptop|latitude|precision|vostro|elitebook|probook|zbook|thinkpad|ideapad|surface)\b/i;
