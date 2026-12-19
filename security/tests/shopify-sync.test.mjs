@@ -1137,20 +1137,19 @@ test('the ERP stock is written as on hand, so units of open orders are never put
 
 const fulfilledOrder = (lines, at = new Date(Date.now() - 3_600_000).toISOString(), location = 'Microforce Gentbrugge') => ({ fulfillments: [{ status: 'SUCCESS', createdAt: at, location: { name: location }, fulfillmentLineItems: { nodes: lines.map(([id, sku, quantity]) => ({ id, quantity, lineItem: { sku } })) } }] });
 
-test('a shipped online sale the ERP has not booked stays off sale, and is remembered on the variant', async () => {
-  // Shipped an hour ago: Shopify lowered on hand from 1 to 0, the ERP still says 1.
+test('a shipped online sale is already in the ERP: the ERP stock is followed and an old pending state is cleared', async () => {
+  // Order 22676 (17/12): invoiced in the ERP (2 -> 1) before it was fulfilled, Shopify then went to 0. The ERP says 1.
   const { db } = fakeDb({ mode: 'live', rows: [csvRow({ 'Inventory Available: Microforce Gentbrugge': '1' })] });
   const { sync } = await loadModules(db);
-  const fake = fakeClient([current({ inventory: { 'Microforce Gentbrugge': 0, 'Microforce Antwerpen': 0 }, metafields: { 'custom.refurbished_product': 'true', 'magento.tax_bebat': '0' } })], { orders: [fulfilledOrder([['gid://shopify/FulfillmentLineItem/1', 'SKU1', 1]])] });
+  const old = JSON.stringify({ 'Microforce Gentbrugge': { e: 1, open: [{ id: 'gid://shopify/FulfillmentLineItem/1', q: 1, at: new Date().toISOString() }], done: [] } });
+  const fake = fakeClient([current({ inventory: { 'Microforce Gentbrugge': 0, 'Microforce Antwerpen': 0 }, pending: old, metafields: { 'custom.refurbished_product': 'true', 'magento.tax_bebat': '0' } })], { orders: [fulfilledOrder([['gid://shopify/FulfillmentLineItem/1', 'SKU1', 1]])] });
   const result = plain(await sync.runShopifySync({ trigger: 'cron', actor: 'cron' }, { client: fake.client }));
   assert.equal(result.status, 'succeeded');
-  assert.equal(result.counts.onlinePendingUnits, 1);
-  assert.ok(!fake.mutations.some(m => m[0] === 'SyncInventory'), 'the stock stays 0');
-  const saved = fake.mutations.find(m => m[0] === 'SyncMetafields' && m[1].metafields.some(x => x.namespace === 'microforce_sync'));
-  assert.ok(saved, 'state saved');
-  const state = JSON.parse(saved[1].metafields[0].value);
-  assert.equal(saved[1].metafields[0].ownerId, 'gid://shopify/ProductVariant/11');
-  assert.equal(state['Microforce Gentbrugge'].open[0].q, 1);
+  assert.equal(result.counts.onlinePendingCleared, 1);
+  assert.ok(fake.mutations.some(m => m[0] === 'SyncInventory'), 'the stock goes to the ERP value');
+  assert.ok(!fake.mutations.some(m => m[0] === 'SyncMetafields' && m[1].metafields.some(x => x.namespace === 'microforce_sync')), 'no new pending state');
+  const del = fake.mutations.find(m => m[1]?.metafields?.some?.(x => x.namespace === 'microforce_sync' && !('value' in x)));
+  assert.ok(del, 'old state deleted');
 });
 
 test('pending sales: booked by a drop of the ERP stock, new stock goes online right away, expired after 7 days', async () => {
