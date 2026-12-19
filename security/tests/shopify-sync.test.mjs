@@ -690,6 +690,19 @@ test('a different model never gives its hardware or memory, even with equal capa
   assert.equal(r.sources['magento.internal_storage_capacity'], 'titel');
 });
 
+test('Apple Watch: the band colour is no part of the model, and the band is never copied', async () => {
+  const e = await loadEnrich();
+  const t = 'Apple Watch Series Ultra2 49mm Nat Titanium/Olive GPS 4G 5*M';
+  assert.equal(e.modelOf(t), 'apple watch series ultra2 49mm gps 4g');
+  assert.equal(e.modelOf('Apple Watch Series Ultra2 49mm Black Titan/Black GPS 4G 5*M'), 'apple watch series ultra2 49mm gps 4g');
+  const ref = { sku: '216000041323', title: 'Apple Watch Series Ultra2 49mm Nat Titanium/Black GPS 4G 5*M', lead: 3, metafields: [
+    mf('magento.processor_model', 'Apple S9'), mf('magento.modelwatch', 'Series Ultra 2'), mf('magento.smartwatchband', 'Zwart'), mf('magento.smartwatchcolorcase', 'Naturel Titanium')] };
+  const got = Object.fromEntries(plain(e.enrichMetafields(t, [ref]).metafields).map(m => [m.key, m.value]));
+  assert.equal(got.processor_model, 'Apple S9');
+  assert.equal(got.modelwatch, 'Series Ultra 2');
+  assert.equal(got.smartwatchband, undefined);
+});
+
 test('the most specific colour wins: Rose Gold never gets Gold', async () => {
   const e = await loadEnrich();
   const gold = { sku: 'G', title: 'iPhone 6s 64GB Gold Refurbished 5*', lead: 3, metafields: [mf('magento.colour_of_product', 'Gold')] };
