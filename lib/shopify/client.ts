@@ -182,6 +182,11 @@ export const REFERENCE_METAFIELDS = `query ReferenceMetafields($ids: [ID!]!) {
   nodes(ids: $ids) { ... on Product { id descriptionHtml metafields(first: 100) { nodes { namespace key type value } } media(first: 20) { nodes { ... on MediaImage { image { url width height altText } } } } } }
 }`;
 
+// Handles of the laptop model fiches (metaobject mf_laptop_model), to mark a laptop whose model has none yet.
+export const LAPTOP_FICHES = `query LaptopFiches($after: String) {
+  metaobjects(type: "mf_laptop_model", first: 250, after: $after) { nodes { handle } pageInfo { hasNextPage endCursor } }
+}`;
+
 // A product whose ERP title changed: its SEO texts and every metafield, to follow the new title (retitle.ts).
 export const RETITLE_PRODUCTS = `query RetitleProducts($ids: [ID!]!) {
   nodes(ids: $ids) { ... on Product { id seo { title description } metafields(first: 100) { nodes { namespace key type value } } } }
