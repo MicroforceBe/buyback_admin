@@ -143,7 +143,8 @@ export function suggestSeoDescription(title: string, refurbished: boolean, warra
     return cutAtWord(`Nieuwe ${name} bij ${BRAND} met ${w}.`, SEO_DESCRIPTION_MAX);
   }
   if (!refurbished) {
-    const lead = `Koop ${name}${withSpecs} bij ${BRAND} met garantie.`;
+    // Accessories and other non-refurbished products: no warranty claim (Olivier 20/12: irrelevant there).
+    const lead = `Koop ${name}${withSpecs} bij ${BRAND}.`;
     for (const tail of [...PICKUP, '']) { const t = tail ? `${lead} ${tail}` : lead; if (t.length <= SEO_DESCRIPTION_MAX) return t; }
     return cutAtWord(lead, SEO_DESCRIPTION_MAX);
   }
