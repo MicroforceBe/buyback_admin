@@ -113,6 +113,8 @@ test('SEO title and meta description follow the shop style and stay within the l
   assert.match(seo.suggestSeoDescription('Samsung Galaxy S23 128GB Black Refurbished 3* M', true, '12 maanden'), /in goede staat\? .*Gecontroleerde kwaliteit, 12 maanden garantie/i);
   assert.doesNotMatch(seo.suggestSeoDescription('iPhone 13 128GB Blue Refurbished 3* M', true, '24 maanden'), /premium/i);
   assert.doesNotMatch(seo.suggestSeoDescription('Apple USB-C kabel 1M', false, null), /kwaliteit|batterij/);
+  // Accessories: no warranty claim (Olivier 20/12).
+  assert.doesNotMatch(seo.suggestSeoDescription('ITSKINS iPhone 12 Mini Level 2 SpectrumClear Smoke', false, null), /garantie/);
   // Battery (Olivier, 2026-11): at least 85% for devices with a battery; a new one by choice only for iPhone and MacBook.
   assert.match(seo.suggestSeoDescription('iPhone 12 256GB Purple Refurbished 4* M', true, '12 maanden'), /85% of een nieuwe\.$/);
   assert.doesNotMatch(seo.suggestSeoDescription('Samsung Galaxy S23 128GB Black Refurbished 3* M', true, '12 maanden'), /nieuwe\.$/);

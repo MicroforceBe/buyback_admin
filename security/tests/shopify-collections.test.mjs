@@ -60,6 +60,7 @@ test('internal collections are recognised; names get the device word from the ha
   assert.equal(t, 'Refurbished iPad 2019 kopen – met garantie | Microforce');
   assert.ok(col.suggestCollectionSeoDescription('iPhone 14 Pro Max', true).length <= 155);
   assert.doesNotMatch(col.suggestCollectionSeoDescription('iPhone 14 Pro Max', true), /€|\d+ toestellen/);
+  assert.doesNotMatch(col.suggestCollectionSeoDescription('Hoesjes', false), /garantie/);
   assert.equal(col.suggestCollectionSeoTitle('Hoesjes iPhone 13', false), 'Hoesjes iPhone 13 kopen | Microforce');
 });
 
