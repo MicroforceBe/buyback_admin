@@ -221,7 +221,11 @@ export function analyseCatalog(products: CatalogProduct[], managed: Map<string, 
   }
 
   const issues: CatalogIssue[] = [];
-  for (const p of products) {
+  for (const p0 of products) {
+    // Shopify keeps no SEO title that equals the product title: it stores none and shows the product title.
+    // When the proposal is exactly the product title, an empty SEO title is already right (Olivier 20/12:
+    // filled three times without effect, the check kept saying 'missing' and 'overwritten').
+    const p = !p0.seoTitle && suggestSeoTitle(p0.title, p0.refurbished, distinguishingSpecs(p0, byTitle.get(titleKey(p0.title)) ?? [])) === p0.title ? { ...p0, seoTitle: p0.title } : p0;
     const list: IssueCode[] = [];
     const fixes: Fix[] = [];
     // Photos
