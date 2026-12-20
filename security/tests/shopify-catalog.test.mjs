@@ -925,3 +925,14 @@ test('a replacement whose old alt texts would not fit in the log is not done', a
   assert.ok(!fake.calls.includes('CatalogFileUpdate'));
   assert.match(plain(writes[0].rows)[0].detail, /terug te kunnen zetten/);
 });
+
+test('an empty SEO title is not missing when the proposal is the product title (Shopify stores none then)', async () => {
+  const { catalog } = await load();
+  const t = 'Apple Macbook USB-C Adapter 96W zonder USB-C kabel';
+  const d = 'Koop Apple Macbook USB-C Adapter 96W zonder USB-C kabel bij Microforce. Gratis afhalen of snelle levering in België.';
+  const managed = new Map([['gid://shopify/Product/1', { title: t, description: d, generated: { title: true, description: false } }]]);
+  const r = plain(catalog.analyseCatalog([P(1, { title: t, refurbished: false, condition: null, colour: null, tags: ['cat_Accessoires', 'tinyimg_metadata_skip'], seoTitle: '', seoDescription: d })], managed));
+  const issues = r.issues.find(i => i.productId.endsWith('/1'))?.issues ?? [];
+  assert.ok(!issues.includes('seo_title_missing'), issues.join());
+  assert.ok(!issues.includes('seo_overwritten'), issues.join());
+});
