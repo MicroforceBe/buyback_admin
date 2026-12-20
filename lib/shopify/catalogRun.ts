@@ -149,7 +149,7 @@ export async function applyCatalogFixes(input: { reportId: string; productIds: s
         if ((!fix.title || product.seo?.title?.trim()) && (!fix.description || product.seo?.description?.trim())) reason = 'SEO-gegevens zijn intussen al ingevuld';
       } else if (fix.kind === 'seo_replace') {
         // Only replaced when the SEO text is still exactly what the report showed.
-        if ((product.seo?.title ?? '').trim() !== fix.oldTitle || (product.seo?.description ?? '').trim() !== fix.oldDescription) reason = 'SEO-tekst is sinds het rapport gewijzigd';
+        if (((product.seo?.title ?? '').trim() || (fix.oldTitle === product.title ? product.title : '')) !== fix.oldTitle || (product.seo?.description ?? '').trim() !== fix.oldDescription) reason = 'SEO-tekst is sinds het rapport gewijzigd';
       } else if (!isBlankDescription(product.descriptionHtml)) reason = 'heeft al een beschrijving (die wordt nooit vervangen)';
       if (reason) { skipped++; log.push({ ...base, result: 'skipped', detail: reason }); continue; }
       try {
