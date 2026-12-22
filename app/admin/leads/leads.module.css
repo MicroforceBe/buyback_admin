@@ -208,6 +208,7 @@
 .proofActions{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
 .rejectForm{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 260px}
 .rejectForm select,.rejectForm input{flex:1 1 200px;min-height:36px}
+.rejectForm select{flex-basis:100%;width:100%}
 .proofRejected a,.proofRejected small{text-decoration:line-through;color:var(--ink3)}
 .storeProof{flex:1 1 100%}
 .storeProof summary{color:var(--brand-ink);font-weight:600;cursor:pointer;list-style:none;padding:4px 0}
