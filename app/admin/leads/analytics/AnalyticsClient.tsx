@@ -40,6 +40,14 @@ const addYears = (key: string, n: number) => {
   d.setUTCFullYear(d.getUTCFullYear() + n);
   return d.toISOString().slice(0, 10);
 };
+// Maanden verschuiven met klemmen op de laatste dag van de maand (31 mrt - 1 maand = 28/29 feb).
+const addMonths = (key: string, n: number) => {
+  const [y, m, d] = key.split("-").map(Number);
+  const idx = y * 12 + (m - 1) + n;
+  const ny = Math.floor(idx / 12), nm = idx % 12;
+  const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  return `${ny}-${String(nm + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+};
 const daysBetween = (a: string, b: string) => Math.round((new Date(`${b}T12:00:00Z`).getTime() - new Date(`${a}T12:00:00Z`).getTime()) / 86400000);
 const hoursBetween = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / 3600000;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -168,10 +176,12 @@ function dimValue(r: Row, d: Dim, ch: Record<string, string>): string {
 }
 
 /* ---------- periode ---------- */
-type Preset = "30d" | "90d" | "ytd" | "12m" | "all" | "custom";
+type Preset = "30d" | "90d" | "mtd" | "qtd" | "ytd" | "12m" | "all" | "custom";
 const PRESETS: { key: Preset; label: string }[] = [
   { key: "30d", label: "30 dagen" },
   { key: "90d", label: "90 dagen" },
+  { key: "mtd", label: "Huidige maand" },
+  { key: "qtd", label: "Huidig kwartaal" },
   { key: "ytd", label: "Dit jaar" },
   { key: "12m", label: "12 maanden" },
   { key: "all", label: "Alles" },
@@ -231,12 +241,16 @@ export default function AnalyticsClient({ rows, channelLabels, loadError, genera
     const t = todayKey();
     let from = addDays(t, -89), to = t;
     if (preset === "30d") from = addDays(t, -29);
+    else if (preset === "mtd") from = `${t.slice(0, 7)}-01`;
+    else if (preset === "qtd") from = `${t.slice(0, 4)}-${String(Math.floor((Number(t.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`;
     else if (preset === "ytd") from = `${t.slice(0, 4)}-01-01`;
     else if (preset === "12m") from = addDays(addYears(t, -1), 1);
     else if (preset === "all") from = firstKey;
     else if (preset === "custom") { from = customFrom <= customTo ? customFrom : customTo; to = customFrom <= customTo ? customTo : customFrom; }
     const len = daysBetween(from, to) + 1;
-    const cmp = compare === "none" ? null : compare === "year" ? { from: addYears(from, -1), to: addYears(to, -1) } : { from: addDays(from, -len), to: addDays(from, -1) };
+    // Huidige maand/kwartaal tot vandaag: vergelijken met dezelfde dagen van de vorige maand/het vorige kwartaal.
+    const shift = preset === "mtd" ? 1 : preset === "qtd" ? 3 : 0;
+    const cmp = compare === "none" ? null : compare === "year" ? { from: addYears(from, -1), to: addYears(to, -1) } : shift ? { from: addMonths(from, -shift), to: addMonths(to, -shift) } : { from: addDays(from, -len), to: addDays(from, -1) };
     const gran: Gran = len <= 45 ? "day" : len <= 200 ? "week" : "month";
     return { from, to, len, cmp, gran };
   }, [preset, customFrom, customTo, compare, firstKey]);
