@@ -51,13 +51,27 @@ async function recountInfo(id:string){
  return out;
 }
 
-/** 5/12 (Olivier): scans in een hertelling met een IMEI/SN dat niet bij de SKU hoort, die nog niet door een admin beoordeeld zijn. */
+/** 5/12 (Olivier): scans in een hertelling met een IMEI/SN dat niet bij de SKU hoort, die nog niet door een admin beoordeeld zijn.
+ * 30/12 (Olivier): een IMEI/SN uit een afgehandelde buyback met dezelfde SKU is wel juist (zelfde regel als bij goedkeuren). */
 async function serialFlags(id:string){
- const out:Record<string,string[]>={};
- const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,kind,note,result,created_at').eq('session_id',id).in('kind',['scan','line_note']).order('created_at').order('id').limit(10000);
+ const flags:Record<string,{serial:string,text:string}[]>={};
+ const {data,error}=await supabaseAdmin.from('stock_count_events').select('article_id,kind,note,serial,result,created_at').eq('session_id',id).in('kind',['scan','line_note']).order('created_at').order('id').limit(10000);
  if(error)throw Error('De telling kon niet volledig worden geladen.');
  for(const e of data??[]){if(!e.article_id)continue;
-  if(e.kind==='scan'&&typeof e.note==='string'&&e.note.startsWith('SN-controle:'))(out[e.article_id]??=[]).push(e.note.replace('SN-controle: ',''));
-  else if(e.kind==='line_note'&&(e.result as any)?.admin===true)delete out[e.article_id];}
+  if(e.kind==='scan'&&typeof e.note==='string'&&e.note.startsWith('SN-controle:'))(flags[e.article_id]??=[]).push({serial:String(e.serial??'').trim().toUpperCase(),text:e.note.replace('SN-controle: ','')});
+  else if(e.kind==='line_note'&&(e.result as any)?.admin===true)delete flags[e.article_id];}
+ const serials=[...new Set(Object.values(flags).flat().map(f=>f.serial).filter(Boolean))];
+ const ok=new Set<string>();
+ if(serials.length){
+  const [{data:leads,error:le},{data:lines,error:li}]=await Promise.all([
+   supabaseAdmin.from('buyback_leads').select('imei_sn,sku').in('imei_sn',serials).eq('status','done'),
+   supabaseAdmin.from('stock_count_lines').select('article_id,sku').eq('session_id',id).in('article_id',Object.keys(flags))]);
+  if(le||li)throw Error('De telling kon niet volledig worden geladen.');
+  const skuOf=new Map((lines??[]).map(l=>[l.article_id as string,String(l.sku)]));
+  const pairs=new Set((leads??[]).map(b=>String(b.imei_sn).trim().toUpperCase()+'|'+String(b.sku)));
+  for(const [aid,list] of Object.entries(flags))for(const f of list)if(pairs.has(f.serial+'|'+skuOf.get(aid)))ok.add(aid+'|'+f.serial);
+ }
+ const out:Record<string,string[]>={};
+ for(const [aid,list] of Object.entries(flags)){const rest=list.filter(f=>!ok.has(aid+'|'+f.serial)).map(f=>f.text);if(rest.length)out[aid]=rest;}
  return out;
 }
